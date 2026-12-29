@@ -307,6 +307,86 @@ describe('api', () => {
   });
 });
 
+// ---------- First-run setup on a fresh (empty) deployment ----------
+describe('first-run setup', () => {
+  const fresh = createApp(createMemoryStore());
+  const fcall = async (method, path, { cookie, body } = {}) =>
+    fresh.handle({ method, url: `http://x/api${path}`, headers: cookie ? { cookie } : {}, body: body || {} });
+
+  test('setup/state is false and leaks nothing on an empty store', async () => {
+    const res = await fcall('GET', '/setup/state');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { setup_complete: false });
+  });
+
+  test('setup creates the first manager, state flips true, second setup is refused', async () => {
+    const created = await fcall('POST', '/setup', { body: { full_name: 'First Manager', login_name: 'Boss', password: 's3cret-pw' } });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.role, 'manager');
+
+    const after = await fcall('GET', '/setup/state');
+    assert.deepEqual(after.body, { setup_complete: true });
+
+    const again = await fcall('POST', '/setup', { body: { full_name: 'Second', login_name: 'second', password: 'whatever1' } });
+    assert.equal(again.status, 403);
+
+    // The created manager can actually sign in (login name is lowercased).
+    const loginRes = await fcall('POST', '/login', { body: { login_name: 'boss', password: 's3cret-pw' } });
+    assert.equal(loginRes.status, 200);
+    assert.equal(loginRes.body.role, 'manager');
+  });
+
+  test('setup/state is true on the seeded store', async () => {
+    const res = await call('GET', '/setup/state');
+    assert.deepEqual(res.body, { setup_complete: true });
+  });
+});
+
+// ---------- Staff password management (manager-only PATCH /staff/:id) ----------
+describe('staff password management', () => {
+  test('manager sets a new password: old password fails, new password works, audit row written', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const created = await call('POST', '/staff', { cookie: mgr, body: { full_name: 'Pat Password', login_name: 'patpw', password: 'first-pass', role: 'server' } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const id = created.body.id;
+
+    const patched = await call('PATCH', `/staff/${id}`, { cookie: mgr, body: { password: 'second-pass' } });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body));
+    assert.equal(patched.body.password_hash, undefined); // hash never leaves the API
+
+    const oldLogin = await call('POST', '/login', { body: { login_name: 'patpw', password: 'first-pass' } });
+    assert.equal(oldLogin.status, 401);
+    await login('patpw', 'second-pass');
+
+    const audit = await call('GET', '/audit', { cookie: mgr });
+    assert.ok(audit.body.some((a) => a.action === 'staff_update' && a.entity_id === id));
+  });
+
+  test('a server cannot change any password, not even their own (403)', async () => {
+    const ava = await login('ava', 'demo-server');
+    const res = await call('PATCH', '/staff/staff-ava', { cookie: ava, body: { password: 'hacked-pass' } });
+    assert.equal(res.status, 403);
+    await login('ava', 'demo-server'); // unchanged
+  });
+
+  test('setting a new password unlocks a locked account', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const created = await call('POST', '/staff', { cookie: mgr, body: { full_name: 'Lou Locked', login_name: 'loulock', password: 'lock-pass', role: 'server' } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const id = created.body.id;
+
+    for (let i = 0; i < 5; i++) await call('POST', '/login', { body: { login_name: 'loulock', password: 'wrong' } });
+    const locked = await call('POST', '/login', { body: { login_name: 'loulock', password: 'lock-pass' } });
+    assert.equal(locked.status, 423); // even the right password is refused while locked
+
+    const patched = await call('PATCH', `/staff/${id}`, { cookie: mgr, body: { password: 'fresh-pass' } });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body));
+    assert.equal(patched.body.failed_attempts, 0);
+    assert.equal(patched.body.locked_until, null);
+    await login('loulock', 'fresh-pass'); // unlocked, new password works
+  });
+});
+
 // ---------- Unit: meal plans, coursing, split checks, in-room flow ----------
 const plansLib = require('../lib/plans');
 describe('waves 2-6 units', () => {

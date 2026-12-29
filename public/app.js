@@ -526,7 +526,7 @@ async function loadManagerStaff() {
   const staff = await api('/staff').catch(() => []);
   const shifts = await api('/shifts').catch(() => []);
   $('mtab-staff').innerHTML = `<h2>Staff accounts</h2>` +
-    staff.map((s) => `<div class="result-row"><div><strong>${esc(s.full_name)}</strong> · ${esc(s.login_name)} · ${esc(s.role)} ${s.active ? '' : '· <span class="badge allergy">inactive</span>'}</div><button class="btn small" data-toggle-staff="${s.id}:${s.active ? '0' : '1'}">${s.active ? 'Deactivate' : 'Reactivate'}</button></div>`).join('') +
+    staff.map((s) => `<div class="result-row"><div><strong>${esc(s.full_name)}</strong> · ${esc(s.login_name)} · ${esc(s.role)} ${s.active ? '' : '· <span class="badge allergy">inactive</span>'}</div><input type="password" placeholder="New password" data-pw-input="${s.id}" autocomplete="new-password"><button class="btn small" data-set-pw="${s.id}">Set password</button><button class="btn small" data-toggle-staff="${s.id}:${s.active ? '0' : '1'}">${s.active ? 'Deactivate' : 'Reactivate'}</button><span class="muted" data-pw-msg="${s.id}"></span></div>`).join('') +
     `<h3>Create account</h3><div class="row"><input id="ns-name" placeholder="Full name"><input id="ns-login" placeholder="Login name"><input id="ns-pass" type="password" placeholder="Password"><select id="ns-role"><option>server</option><option>kitchen</option><option>manager</option></select></div>
      <button class="btn primary" id="ns-add">Create account</button> <span id="ns-msg" class="muted"></span>
      <h3>Today's roster</h3>` +
@@ -546,6 +546,20 @@ async function loadManagerStaff() {
     const [id, val] = b.dataset.toggleStaff.split(':');
     await api(`/staff/${id}`, { method: 'PATCH', body: { active: val === '1' } });
     loadManagerStaff();
+  }));
+  document.querySelectorAll('[data-set-pw]').forEach((b) => b.addEventListener('click', async () => {
+    const id = b.dataset.setPw;
+    const input = document.querySelector(`[data-pw-input="${id}"]`);
+    const msg = document.querySelector(`[data-pw-msg="${id}"]`);
+    const pw = input ? input.value : '';
+    if (!pw) { if (msg) msg.textContent = 'Type a new password first, then press Set password.'; return; }
+    const acct = staff.find((s) => s.id === id);
+    try {
+      await api(`/staff/${id}`, { method: 'PATCH', body: { password: pw } });
+      input.value = '';
+      // No list reload here: the confirmation message must stay visible.
+      if (msg) msg.textContent = `Password updated for ${acct ? acct.full_name : 'this account'}.`;
+    } catch (e) { if (msg) msg.textContent = e.message; }
   }));
 }
 async function loadReports() {
