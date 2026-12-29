@@ -57,7 +57,7 @@ async function boot() {
   try {
     state.me = await api('/me');
     showApp();
-  } catch { showLogin(); }
+  } catch { showLogin(); checkSetup(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 function showLogin() {
@@ -85,6 +85,37 @@ $('login-btn').addEventListener('click', async () => {
   } catch (e) { $('login-error').textContent = e.message; }
 });
 $('signout').addEventListener('click', async () => { await api('/logout', { method: 'POST' }); location.reload(); });
+
+// First-run setup: on a fresh deployment there are no staff accounts, so
+// nobody can sign in. Ask the API whether setup is complete; if not, show
+// the one-time "create the first manager" form instead of the sign-in form.
+async function checkSetup() {
+  try {
+    const s = await api('/setup/state');
+    const needed = !s.setup_complete;
+    $('setup-box').hidden = !needed;
+    $('login-box').hidden = needed;
+    return needed;
+  } catch { $('setup-box').hidden = true; $('login-box').hidden = false; return false; }
+}
+$('setup-btn').addEventListener('click', async () => {
+  $('setup-error').textContent = '';
+  const pw = $('setup-pass').value;
+  if (pw !== $('setup-pass2').value) {
+    $('setup-error').textContent = 'The two passwords do not match. Type the same password in both boxes.';
+    return;
+  }
+  try {
+    await api('/setup', { method: 'POST', body: { full_name: $('setup-name').value.trim(), login_name: $('setup-login').value.trim(), password: pw } });
+    $('setup-box').hidden = true;
+    $('login-box').hidden = false;
+    $('login-name').value = $('setup-login').value.trim();
+    const note = $('login-note');
+    note.hidden = false;
+    note.textContent = 'Your manager account is created. Sign in with the login name and password you just chose.';
+    $('login-pass').focus();
+  } catch (e) { $('setup-error').textContent = e.message; }
+});
 
 // ---------------- Tabs ----------------
 document.querySelectorAll('#view-server .tab').forEach((t) => t.addEventListener('click', () => {

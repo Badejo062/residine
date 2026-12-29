@@ -19,12 +19,25 @@
 
 <main id="view-login" class="view">
   <section class="card narrow">
+    <div id="setup-box" hidden>
+      <h1>First run — create the first manager account</h1>
+      <p class="muted">This ResiDine has no staff accounts yet, so there is nobody who can sign in. Create the first manager account below. The manager is the person who creates everyone else's logins — servers, kitchen staff, and other managers — from the manager screens. This first account can only be created once; as soon as it exists, this form goes away for good.</p>
+      <label>Your full name <input id="setup-name" autocomplete="name"></label>
+      <label>Login name <input id="setup-login" autocomplete="username"></label>
+      <label>Password <input id="setup-pass" type="password" autocomplete="new-password"></label>
+      <label>Confirm password <input id="setup-pass2" type="password" autocomplete="new-password"></label>
+      <button id="setup-btn" class="btn primary big">Create the first manager account</button>
+      <p id="setup-error" class="error" role="alert"></p>
+    </div>
+    <div id="login-box">
     <h1 data-i18n="signin">Staff sign in</h1>
     <p class="muted">Use your personal login. Demo logins — manager / demo-manager · ava / demo-server · kitchen / demo-kitchen · kiosk / demo-kiosk</p>
+    <p id="login-note" class="ok-note" hidden></p>
     <label>Login name <input id="login-name" autocomplete="username"></label>
     <label>Password <input id="login-pass" type="password" autocomplete="current-password"></label>
     <button id="login-btn" class="btn primary big" data-i18n="signin_btn">Sign in</button>
     <p id="login-error" class="error" role="alert"></p>
+    </div>
     <button id="family-btn" class="btn big">👨‍👩‍👧 <span data-i18n="family_menu">Family menu — view this week's dishes</span></button>
   </section>
   <section class="card" id="family-card" hidden>
