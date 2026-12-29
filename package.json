@@ -1,0 +1,1 @@
+{"description":"ResiDine — senior living dining ordering platform (Waves 1–6). Static frontend + Netlify Functions API + Supabase Postgres.","engines":{"node":">=18"},"name":"residine-standalone","private":true,"scripts":{"test":"node --test tests/residine.test.js"},"version":"2.0.0"}

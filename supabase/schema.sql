@@ -1,0 +1,330 @@
+-- ResiDine — Supabase Postgres schema (Wave 1)
+-- Run this in the Supabase SQL Editor for the ResiDine project.
+-- Standing lesson from the Northbridge build: tables created through the
+-- SQL Editor need explicit grants to service_role, included at the bottom.
+
+create table if not exists facility_settings (
+  id text primary key,
+  facility_name text not null default 'Dining Room',
+  alcohol_enabled boolean not null default true,
+  demo_data boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists staff_accounts (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null,
+  login_name text not null unique,
+  password_hash text not null,
+  role text not null check (role in ('server','kitchen','manager')),
+  active boolean not null default true,
+  failed_attempts int not null default 0,
+  locked_until timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists sessions (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references staff_accounts(id),
+  token_hash text not null,
+  expires_at timestamptz not null,
+  revoked_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists sessions_token_idx on sessions(token_hash);
+
+create table if not exists residents (
+  id uuid primary key default gen_random_uuid(),
+  first_name text not null,
+  last_name text not null,
+  apartment_number text not null,
+  care_notes text not null default '',
+  preference_notes text not null default '',
+  birth_date date,
+  anniversary_date date,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create index if not exists residents_name_idx on residents(last_name, first_name);
+create index if not exists residents_apt_idx on residents(apartment_number);
+
+create table if not exists resident_dietary (
+  id uuid primary key default gen_random_uuid(),
+  resident_id uuid not null unique references residents(id),
+  diet_type text not null default 'regular',
+  texture text not null default 'regular',
+  allergies text[] not null default '{}',
+  other_restrictions text not null default '',
+  alcohol_allowed boolean not null default true,
+  updated_by uuid references staff_accounts(id),
+  updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists resident_favorites (
+  id uuid primary key default gen_random_uuid(),
+  resident_id uuid not null references residents(id),
+  menu_item_id uuid not null,
+  source text not null default 'manual',
+  sort_order int not null default 99,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists menu_items (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  description text not null default '',
+  meal_period text not null check (meal_period in ('breakfast','lunch','dinner')),
+  category text not null check (category in ('entrée','starter','side','beverage','alcohol','dessert')),
+  allergen_tags text[] not null default '{}',
+  nutrition_flags text[] not null default '{}',
+  texture text not null default 'regular',
+  station text not null default 'kitchen' check (station in ('kitchen','bar')),
+  available boolean not null default true,
+  is_86d boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists dining_tables (
+  id uuid primary key default gen_random_uuid(),
+  label text not null,
+  seats_max int not null default 12 check (seats_max >= 1),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists parties (
+  id uuid primary key default gen_random_uuid(),
+  table_id uuid not null references dining_tables(id),
+  server_id uuid not null references staff_accounts(id),
+  meal_period text not null check (meal_period in ('breakfast','lunch','dinner')),
+  status text not null default 'open' check (status in ('open','sent','closed')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists party_seats (
+  id uuid primary key default gen_random_uuid(),
+  party_id uuid not null references parties(id),
+  seat_number int not null check (seat_number >= 1),
+  resident_id uuid references residents(id),
+  guest_label text,
+  created_at timestamptz not null default now(),
+  unique (party_id, seat_number)
+);
+
+create table if not exists orders (
+  id uuid primary key default gen_random_uuid(),
+  party_id uuid not null references parties(id),
+  server_id uuid not null references staff_accounts(id),
+  status text not null default 'sent' check (status in ('sent','preparing','ready','served','cancelled')),
+  sent_at timestamptz not null default now(),
+  status_history jsonb not null default '[]',
+  created_at timestamptz not null default now()
+);
+create index if not exists orders_status_idx on orders(status);
+
+create table if not exists order_items (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references orders(id),
+  seat_id uuid not null references party_seats(id),
+  menu_item_id uuid not null,
+  quantity int not null default 1,
+  modifiers text not null default '',
+  special_instructions text not null default '',
+  dietary_override boolean not null default false,
+  override_by uuid references staff_accounts(id),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists shifts (
+  id uuid primary key default gen_random_uuid(),
+  service_date date not null,
+  meal_period text not null check (meal_period in ('breakfast','lunch','dinner')),
+  staff_id uuid not null references staff_accounts(id),
+  role_on_shift text not null default 'server',
+  created_at timestamptz not null default now()
+);
+create index if not exists shifts_date_idx on shifts(service_date);
+
+create table if not exists audit_log (
+  id uuid primary key default gen_random_uuid(),
+  actor_staff_id uuid references staff_accounts(id),
+  action text not null,
+  entity text not null,
+  entity_id text,
+  detail text not null default '',
+  created_at timestamptz not null default now()
+);
+
+-- Link favorites to menu items now that both tables exist.
+alter table resident_favorites
+  drop constraint if exists resident_favorites_item_fk;
+alter table resident_favorites
+  add constraint resident_favorites_item_fk foreign key (menu_item_id) references menu_items(id);
+alter table order_items
+  drop constraint if exists order_items_item_fk;
+alter table order_items
+  add constraint order_items_item_fk foreign key (menu_item_id) references menu_items(id);
+
+-- Facility settings singleton row.
+insert into facility_settings (id, facility_name, alcohol_enabled, demo_data)
+values ('facility', 'Dining Room', true, false)
+on conflict (id) do nothing;
+
+-- =====================================================================
+-- Waves 2–6 additions (additive; safe to run after the Wave 1 schema)
+-- =====================================================================
+
+-- Wave 2 / nutrition / station routing: new menu item columns.
+alter table menu_items add column if not exists price_cents int not null default 0;
+alter table menu_items add column if not exists plan_cost_units int not null default 1;
+alter table menu_items add column if not exists plan_eligible boolean not null default true;
+alter table menu_items add column if not exists nutrition jsonb not null default '{}';
+alter table menu_items drop constraint if exists menu_items_station_check;
+alter table menu_items add constraint menu_items_station_check
+  check (station in ('kitchen','bar','grill','salad','dessert'));
+
+-- Multi-venue support: each physical table sits in one venue.
+alter table dining_tables add column if not exists venue text not null default 'dining_room'
+  check (venue in ('dining_room','bistro','cafe','in_room'));
+
+-- B-05: resident photo (data URL) with recorded consent.
+alter table residents add column if not exists photo_data_url text;
+alter table residents add column if not exists photo_consent boolean not null default false;
+alter table residents add column if not exists photo_uploaded_by uuid references staff_accounts(id);
+alter table residents add column if not exists photo_uploaded_at timestamptz;
+
+-- B-06: in-room orders carry their own delivery status flow.
+alter table orders add column if not exists order_type text not null default 'dine_in'
+  check (order_type in ('dine_in','in_room'));
+alter table orders drop constraint if exists orders_status_check;
+alter table orders add constraint orders_status_check
+  check (status in ('sent','preparing','ready','served','out_for_delivery','delivered','cancelled'));
+
+-- Wave 4: coursing + price/plan snapshots on order items.
+alter table order_items add column if not exists course int not null default 1;
+alter table order_items add column if not exists course_status text not null default 'fired'
+  check (course_status in ('held','fired'));
+alter table order_items add column if not exists price_cents int not null default 0;
+alter table order_items add column if not exists plan_charge_units int not null default 0;
+
+-- Wave 5: the self-order kiosk device role.
+alter table staff_accounts drop constraint if exists staff_accounts_role_check;
+alter table staff_accounts add constraint staff_accounts_role_check
+  check (role in ('server','kitchen','manager','kiosk'));
+
+-- Wave 2: meal plans, resident accounts, and the charge ledger.
+create table if not exists meal_plans (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  plan_type text not null check (plan_type in ('credits','meals','points')),
+  period_allowance int not null default 0,
+  overage_policy text not null default 'allow' check (overage_policy in ('allow','block')),
+  overage_charge_cents int not null default 0,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists resident_plan_accounts (
+  id uuid primary key default gen_random_uuid(),
+  resident_id uuid not null unique references residents(id),
+  plan_id uuid not null references meal_plans(id),
+  balance int not null default 0,
+  period_label text not null default '',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists plan_transactions (
+  id uuid primary key default gen_random_uuid(),
+  resident_id uuid not null references residents(id),
+  account_id uuid not null references resident_plan_accounts(id),
+  plan_id uuid not null references meal_plans(id),
+  order_id uuid references orders(id),
+  kind text not null check (kind in ('charge','overage','adjustment','reset','refund')),
+  amount_units int not null default 0,
+  balance_after int not null default 0,
+  note text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists plan_tx_resident_idx on plan_transactions(resident_id);
+create index if not exists plan_tx_order_idx on plan_transactions(order_id);
+
+-- Wave 3: pre-orders with manager review before the kitchen.
+create table if not exists preorders (
+  id uuid primary key default gen_random_uuid(),
+  resident_id uuid not null references residents(id),
+  service_date date not null,
+  meal_period text not null check (meal_period in ('breakfast','lunch','dinner')),
+  table_id uuid references dining_tables(id),
+  status text not null default 'open'
+    check (status in ('open','pending_review','approved','needs_adjustment','no_service','released')),
+  created_by uuid not null references staff_accounts(id),
+  reviewed_by uuid references staff_accounts(id),
+  review_note text not null default '',
+  released_order_id uuid references orders(id),
+  created_at timestamptz not null default now()
+);
+create index if not exists preorders_status_idx on preorders(status);
+create index if not exists preorders_date_idx on preorders(service_date);
+
+create table if not exists preorder_items (
+  id uuid primary key default gen_random_uuid(),
+  preorder_id uuid not null references preorders(id),
+  menu_item_id uuid not null references menu_items(id),
+  quantity int not null default 1,
+  modifiers text not null default '',
+  special_instructions text not null default '',
+  course int not null default 1,
+  created_at timestamptz not null default now()
+);
+
+-- Wave 4: split-check settlements.
+create table if not exists check_payments (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references orders(id),
+  check_key text not null,
+  label text not null default '',
+  kind text not null check (kind in ('resident','guest')),
+  resident_id uuid references residents(id),
+  amount_cents int not null default 0,
+  method text check (method in ('plan','card','cash','room_charge')),
+  status text not null default 'open' check (status in ('open','settled')),
+  settled_by uuid references staff_accounts(id),
+  settled_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (order_id, check_key)
+);
+
+-- B-09: end-of-shift handover notes.
+create table if not exists handover_notes (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid not null references staff_accounts(id),
+  service_date date not null,
+  meal_period text,
+  note text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists handover_date_idx on handover_notes(service_date);
+
+-- Grants: the API connects as service_role (Northbridge lesson — explicit
+-- grants are required for tables created via the SQL Editor).
+grant all privileges on facility_settings to service_role;
+grant all privileges on staff_accounts to service_role;
+grant all privileges on sessions to service_role;
+grant all privileges on residents to service_role;
+grant all privileges on resident_dietary to service_role;
+grant all privileges on resident_favorites to service_role;
+grant all privileges on menu_items to service_role;
+grant all privileges on dining_tables to service_role;
+grant all privileges on parties to service_role;
+grant all privileges on party_seats to service_role;
+grant all privileges on orders to service_role;
+grant all privileges on order_items to service_role;
+grant all privileges on shifts to service_role;
+grant all privileges on audit_log to service_role;
+grant all privileges on meal_plans to service_role;
+grant all privileges on resident_plan_accounts to service_role;
+grant all privileges on plan_transactions to service_role;
+grant all privileges on preorders to service_role;
+grant all privileges on preorder_items to service_role;
+grant all privileges on check_payments to service_role;
+grant all privileges on handover_notes to service_role;

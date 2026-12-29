@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>ResiDine — Senior Living Dining Orders</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#1d3b2a">
+</head>
+<body>
+<div id="demo-banner" class="demo-banner" hidden>Demo data — fictional residents, staff, and menus for demonstration only.</div>
+<header class="topbar">
+  <div class="brand">🍽️ ResiDine</div>
+  <div id="who" class="who"></div>
+  <button id="lang-toggle" class="btn ghost" title="Cambiar idioma / Switch language">ES</button>
+  <button id="signout" class="btn ghost" hidden>Sign out</button>
+</header>
+
+<main id="view-login" class="view">
+  <section class="card narrow">
+    <h1 data-i18n="signin">Staff sign in</h1>
+    <p class="muted">Use your personal login. Demo logins — manager / demo-manager · ava / demo-server · kitchen / demo-kitchen · kiosk / demo-kiosk</p>
+    <label>Login name <input id="login-name" autocomplete="username"></label>
+    <label>Password <input id="login-pass" type="password" autocomplete="current-password"></label>
+    <button id="login-btn" class="btn primary big" data-i18n="signin_btn">Sign in</button>
+    <p id="login-error" class="error" role="alert"></p>
+    <button id="family-btn" class="btn big">👨‍👩‍👧 <span data-i18n="family_menu">Family menu — view this week's dishes</span></button>
+  </section>
+  <section class="card" id="family-card" hidden>
+    <h2 data-i18n="family_title">Menu for families</h2>
+    <p class="muted" data-i18n="family_note">Nutrition values are entered by the facility. Items marked "not entered" have no values on file.</p>
+    <div id="family-menu"></div>
+  </section>
+</main>
+
+<main id="view-server" class="view" hidden>
+  <nav class="tabs">
+    <button data-tab="home" class="tab active" data-i18n="tab_orders">My orders</button>
+    <button data-tab="party" class="tab" data-i18n="tab_table">New table</button>
+    <button data-tab="lookup" class="tab" data-i18n="tab_residents">Residents</button>
+    <button data-tab="preorders" class="tab" data-i18n="tab_preorders">Pre-orders</button>
+    <button data-tab="handover" class="tab" data-i18n="tab_handover">Handover</button>
+  </nav>
+
+  <section id="tab-home">
+    <div class="card"><h2 data-i18n="kitchen_now">Kitchen right now</h2><div id="load-box" class="load">Loading…</div></div>
+    <div class="card"><h2 data-i18n="my_orders">My orders today</h2><div id="my-orders"></div></div>
+  </section>
+
+  <section id="tab-preorders" hidden>
+    <div class="card">
+      <h2 data-i18n="preorders_title">Pre-orders — plan a later meal</h2>
+      <p class="muted" data-i18n="preorders_note">Choose a resident, a date, and a meal. A manager reviews every pre-order before it can reach the kitchen.</p>
+      <div class="row">
+        <input id="po-search" placeholder="Search resident by name or apartment #">
+        <input id="po-date" type="date" aria-label="Service date">
+        <select id="po-period" aria-label="Meal period"><option>breakfast</option><option>lunch</option><option>dinner</option></select>
+      </div>
+      <div id="po-results"></div>
+      <div id="po-builder" hidden>
+        <h3 id="po-for"></h3>
+        <div id="po-menu" class="menu-grid"></div>
+        <h3 data-i18n="review">Review</h3>
+        <div id="po-review"></div>
+        <button id="po-save" class="btn primary big" data-i18n="po_save">Save pre-order</button>
+        <button id="po-submit" class="btn big" data-i18n="po_submit">Save &amp; send for manager review</button>
+        <p id="po-error" class="error" role="alert"></p>
+      </div>
+    </div>
+    <div class="card"><h2 data-i18n="po_mine">My pre-orders</h2><div id="po-list"></div></div>
+  </section>
+
+  <section id="tab-handover" hidden>
+    <div class="card">
+      <h2 data-i18n="handover_title">Shift handover notes</h2>
+      <div id="handover-list"></div>
+      <label><span data-i18n="handover_new">New note for the next shift</span>
+        <textarea id="handover-note" rows="3" placeholder="e.g., Table 4 needs the large-print menu"></textarea></label>
+      <button id="handover-add" class="btn primary" data-i18n="handover_add">Add note</button>
+      <p id="handover-msg" class="muted"></p>
+    </div>
+  </section>
+
+  <section id="tab-party" hidden>
+    <div class="card">
+      <h2>Start a table</h2>
+      <div class="row">
+        <label>Table <select id="party-table"></select></label>
+        <label>Meal <select id="party-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select></label>
+      </div>
+      <h3>Seats — no limit, keep adding</h3>
+      <div class="row">
+        <span class="muted">Quick start:</span>
+        <button class="btn small" data-quick-start="1">Table of 1</button>
+        <button class="btn small" data-quick-start="2">Table of 2</button>
+        <button class="btn small" data-quick-start="4">Table of 4</button>
+        <button class="btn small" data-quick-start="5">Party table (5+)</button>
+      </div>
+      <p id="party-kind" class="muted">No seats yet. A party table starts at five seats and grows as far as you keep adding.</p>
+      <div class="row">
+        <input id="seat-search" placeholder="Search resident by name or apartment #">
+        <button id="seat-add" class="btn">+ Add seat</button>
+        <button id="seat-add-guest" class="btn">+ Guest seat</button>
+      </div>
+      <div id="seat-results"></div>
+      <div id="seat-list"></div>
+      <button id="party-create" class="btn primary big">Build table &amp; start order</button>
+      <p id="party-error" class="error" role="alert"></p>
+    </div>
+    <div class="card" id="order-card" hidden>
+      <h2>Order — <span id="order-title"></span></h2>
+      <div id="dietary-summary" class="warn-box"></div>
+      <div class="row">
+        <label>Seat <select id="order-seat"></select></label>
+        <label>Category <select id="order-category"><option value="">All</option><option>entrée</option><option>starter</option><option>side</option><option>beverage</option><option>alcohol</option><option>dessert</option></select></label>
+        <label><span data-i18n="course">Course for next items</span> <select id="order-course"><option value="1">1 — fires now</option><option value="2">2 — held until fired</option><option value="3">3 — held until fired</option></select></label>
+        <label><span data-i18n="order_type">Order type</span> <select id="order-type"><option value="dine_in">Dine-in</option><option value="in_room">In-room / tray</option></select></label>
+      </div>
+      <div class="row">
+        <button id="usual-btn" class="btn">★ Order the usual (selected seat)</button>
+        <button id="repeat-btn" class="btn">↻ Same as last time</button>
+        <button id="voice-btn" class="btn">🎙 <span data-i18n="voice">Voice note / repeat</span></button>
+      </div>
+      <p id="voice-msg" class="muted"></p>
+      <div id="menu-grid" class="menu-grid"></div>
+      <h3 data-i18n="review">Review</h3>
+      <div id="order-review"></div>
+      <div id="order-nutrition" class="muted"></div>
+      <button id="order-send" class="btn primary big" data-i18n="send">Send whole order to kitchen</button>
+      <p id="order-error" class="error" role="alert"></p>
+    </div>
+  </section>
+
+  <section id="tab-lookup" hidden>
+    <div class="card">
+      <h2>Resident lookup</h2>
+      <input id="lookup-q" placeholder="First name, last name, or apartment number">
+      <div id="lookup-results"></div>
+    </div>
+  </section>
+</main>
+
+<main id="view-kitchen" class="view" hidden>
+  <div class="card"><h2 data-i18n="kds_load">Kitchen load</h2><div id="kds-load" class="load">Loading…</div></div>
+  <div class="card">
+    <h2 data-i18n="kds_tickets">Tickets (oldest first)</h2>
+    <div class="row">
+      <label><span data-i18n="station">Station</span> <select id="kds-station"><option value="">All stations</option><option>kitchen</option><option>grill</option><option>salad</option><option>bar</option><option>dessert</option></select></label>
+      <label><span data-i18n="venue">Venue</span> <select id="kds-venue"><option value="">All venues</option><option value="dining_room">Dining room</option><option value="bistro">Bistro</option><option value="cafe">Café</option><option value="in_room">In-room</option></select></label>
+    </div>
+    <div id="kds-tickets"></div>
+  </div>
+  <div class="card"><h2>86 board — tap to mark sold out / back</h2><div id="kds-86"></div></div>
+</main>
+
+<main id="view-manager" class="view" hidden>
+  <nav class="tabs">
+    <button data-mtab="residents" class="tab active" data-i18n="tab_residents">Residents</button>
+    <button data-mtab="menu" class="tab" data-i18n="tab_menu">Menu</button>
+    <button data-mtab="staff" class="tab" data-i18n="tab_staff">Staff &amp; roster</button>
+    <button data-mtab="plans" class="tab" data-i18n="tab_plans">Meal plans</button>
+    <button data-mtab="preorders" class="tab" data-i18n="tab_preorders">Pre-orders</button>
+    <button data-mtab="reports" class="tab" data-i18n="tab_reports">Reports</button>
+    <button data-mtab="settings" class="tab" data-i18n="tab_settings">Settings</button>
+  </nav>
+  <section id="mtab-residents" class="card"></section>
+  <section id="mtab-menu" class="card" hidden></section>
+  <section id="mtab-staff" class="card" hidden></section>
+  <section id="mtab-plans" class="card" hidden></section>
+  <section id="mtab-preorders" class="card" hidden></section>
+  <section id="mtab-reports" class="card" hidden></section>
+  <section id="mtab-settings" class="card" hidden></section>
+</main>
+
+<main id="view-self" class="view" hidden>
+  <section class="card">
+    <h2 data-i18n="self_title">Order your meal</h2>
+    <p class="muted" data-i18n="self_note">Find your name, pick your dishes, and send. If a dish is not right for your dietary record, a staff member will help you choose another.</p>
+    <div class="row">
+      <label><span data-i18n="self_where">Where will you eat?</span> <select id="self-mode"><option value="kiosk">Dining room (kiosk)</option><option value="in_room">In my room (tray)</option></select></label>
+      <label><span data-i18n="meal">Meal</span> <select id="self-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select></label>
+    </div>
+    <input id="self-search" placeholder="Your name or apartment number">
+    <div id="self-results"></div>
+    <div id="self-builder" hidden>
+      <h3 id="self-for"></h3>
+      <div id="self-menu" class="menu-grid"></div>
+      <h3 data-i18n="review">Review</h3>
+      <div id="self-review"></div>
+      <button id="self-send" class="btn primary big" data-i18n="self_send">Send my order</button>
+      <p id="self-msg" class="muted" role="status"></p>
+      <p id="self-error" class="error" role="alert"></p>
+    </div>
+  </section>
+</main>
+
+<div id="override-modal" class="modal" hidden>
+  <div class="modal-card">
+    <h2>⛔ Dietary hard stop</h2>
+    <div id="override-detail"></div>
+    <p>A manager can override this. The override is recorded in the audit log.</p>
+    <label>Manager login <input id="override-login"></label>
+    <label>Manager password <input id="override-pass" type="password"></label>
+    <div class="row">
+      <button id="override-confirm" class="btn danger">Manager override &amp; send</button>
+      <button id="override-cancel" class="btn">Go back and fix the order</button>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

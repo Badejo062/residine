@@ -1,0 +1,638 @@
+'use strict';
+const { test, describe, before } = require('node:test');
+const assert = require('node:assert/strict');
+const { createApp } = require('../lib/app');
+const { createMemoryStore } = require('../lib/store-memory');
+const { buildSeed } = require('../lib/seed');
+const auth = require('../lib/auth');
+const dietary = require('../lib/dietary');
+const orders = require('../lib/orders');
+
+let app;
+before(() => { app = createApp(createMemoryStore(buildSeed())); });
+
+async function call(method, path, { cookie, body } = {}) {
+  const res = await app.handle({ method, url: `http://x/api${path}`, headers: cookie ? { cookie } : {}, body: body || {} });
+  return res;
+}
+async function login(login_name, password) {
+  const res = await call('POST', '/login', { body: { login_name, password } });
+  assert.equal(res.status, 200, `login ${login_name} should succeed: ${JSON.stringify(res.body)}`);
+  return res.headers['Set-Cookie'].split(';')[0];
+}
+
+// ---------- Unit: dietary hard stops ----------
+describe('dietary.evaluateItem', () => {
+  const settings = { alcohol_enabled: true };
+  test('allergen conflict blocks', () => {
+    const r = dietary.evaluateItem({ allergies: ['peanuts'], diet_type: 'regular', texture: 'regular' }, { name: 'Peanut Noodle Bowl', allergen_tags: ['peanuts'], nutrition_flags: [], texture: 'regular', category: 'entrée' }, settings);
+    assert.equal(r.blocked, true);
+    assert.equal(r.conflicts[0].type, 'allergen');
+  });
+  test('diabetic diet blocks high-sugar item', () => {
+    const r = dietary.evaluateItem({ allergies: [], diet_type: 'diabetic', texture: 'regular' }, { name: 'Pancakes', allergen_tags: [], nutrition_flags: ['high-sugar'], texture: 'regular', category: 'entrée' }, settings);
+    assert.equal(r.blocked, true);
+    assert.equal(r.conflicts[0].type, 'diet');
+  });
+  test('texture: pureed resident blocked from regular-texture item', () => {
+    const r = dietary.evaluateItem({ allergies: [], diet_type: 'regular', texture: 'pureed' }, { name: 'Toast', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'side' }, settings);
+    assert.equal(r.blocked, true);
+    assert.equal(r.conflicts[0].type, 'texture');
+  });
+  test('texture: pureed item allowed for regular resident', () => {
+    const r = dietary.evaluateItem({ allergies: [], diet_type: 'regular', texture: 'regular' }, { name: 'Oatmeal', allergen_tags: [], nutrition_flags: [], texture: 'pureed', category: 'entrée' }, settings);
+    assert.equal(r.blocked, false);
+  });
+  test('alcohol blocked when facility policy disables it', () => {
+    const r = dietary.evaluateItem({ allergies: [], diet_type: 'regular', texture: 'regular', alcohol_allowed: true }, { name: 'Wine', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'alcohol' }, { alcohol_enabled: false });
+    assert.equal(r.blocked, true);
+    assert.equal(r.conflicts[0].type, 'facility-policy');
+  });
+  test('alcohol blocked for flagged resident even when facility allows', () => {
+    const r = dietary.evaluateItem({ allergies: [], diet_type: 'regular', texture: 'regular', alcohol_allowed: false }, { name: 'Wine', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'alcohol' }, settings);
+    assert.equal(r.blocked, true);
+    assert.equal(r.conflicts[0].type, 'alcohol-restricted');
+  });
+  test('clean item passes', () => {
+    const r = dietary.evaluateItem({ allergies: ['dairy'], diet_type: 'regular', texture: 'regular' }, { name: 'Garden Salad', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'entrée' }, settings);
+    assert.equal(r.blocked, false);
+  });
+});
+
+// ---------- Unit: auth ----------
+describe('auth', () => {
+  test('scrypt hash verifies and rejects wrong password', () => {
+    const h = auth.hashPassword('correct horse');
+    assert.ok(auth.verifyPassword('correct horse', h));
+    assert.equal(auth.verifyPassword('wrong', h), false);
+    assert.ok(!h.includes('correct horse'));
+  });
+  test('lockout patch locks on the 5th failure for 15 minutes', () => {
+    let acct = { failed_attempts: 3, locked_until: null };
+    acct = { ...acct, ...auth.recordFailure(acct) };
+    assert.equal(acct.locked_until, null);
+    acct = { ...acct, ...auth.recordFailure(acct) };
+    assert.ok(acct.locked_until);
+    assert.ok(auth.isLocked(acct));
+    const mins = (new Date(acct.locked_until) - Date.now()) / 60000;
+    assert.ok(mins > 14 && mins <= 15.1);
+  });
+});
+
+// ---------- Unit: order flow + parties ----------
+describe('orders rules', () => {
+  const kitchen = { id: 'k1', role: 'kitchen' };
+  const server = { id: 's1', role: 'server' };
+  const manager = { id: 'm1', role: 'manager' };
+  test('valid transitions by role', () => {
+    assert.equal(orders.canTransition({ status: 'sent', server_id: 's1' }, 'preparing', kitchen).ok, true);
+    assert.equal(orders.canTransition({ status: 'sent', server_id: 's1' }, 'preparing', server).ok, false);
+    assert.equal(orders.canTransition({ status: 'preparing', server_id: 's1' }, 'ready', kitchen).ok, true);
+    assert.equal(orders.canTransition({ status: 'ready', server_id: 's1' }, 'served', server).ok, true);
+    assert.equal(orders.canTransition({ status: 'ready', server_id: 's1' }, 'served', { id: 's2', role: 'server' }).ok, false);
+    assert.equal(orders.canTransition({ status: 'sent', server_id: 's1' }, 'served', manager).ok, false);
+    assert.equal(orders.canTransition({ status: 'served', server_id: 's1' }, 'preparing', kitchen).ok, false);
+  });
+  test('recall reopens ready/served for kitchen only', () => {
+    assert.deepEqual(orders.canRecall({ status: 'ready' }, kitchen), { ok: true, to: 'preparing' });
+    assert.equal(orders.canRecall({ status: 'sent' }, kitchen).ok, false);
+    assert.equal(orders.canRecall({ status: 'ready' }, server).ok, false);
+  });
+  test('party seat validation', () => {
+    assert.equal(orders.validatePartySeats([{ seat_number: 1, resident_id: 'r1' }]).length, 0);
+    assert.equal(orders.validatePartySeats([{ seat_number: 1, guest_label: 'Guest — son' }]).length, 0);
+    assert.ok(orders.validatePartySeats([]).length > 0);
+    assert.ok(orders.validatePartySeats([{ seat_number: 1, resident_id: 'r1' }, { seat_number: 1, resident_id: 'r2' }]).length > 0);
+    assert.ok(orders.validatePartySeats([{ seat_number: 3 }]).length > 0);
+    assert.ok(orders.validatePartySeats([{ seat_number: 0, resident_id: 'r1' }]).length > 0);
+    assert.ok(orders.validatePartySeats([{ seat_number: 1.5, resident_id: 'r1' }]).length > 0);
+    // No cap: party tables run from five seats upward without a maximum.
+    const thirteen = Array.from({ length: 13 }, (_, i) => ({ seat_number: i + 1, resident_id: 'r' }));
+    assert.equal(orders.validatePartySeats(thirteen).length, 0);
+    const twentyFive = Array.from({ length: 25 }, (_, i) => ({ seat_number: i + 1, resident_id: 'r' }));
+    assert.equal(orders.validatePartySeats(twentyFive).length, 0);
+  });
+  test('age bands escalate', () => {
+    const now = new Date();
+    assert.equal(orders.ageBand(new Date(now - 5 * 60000).toISOString(), now), 'fresh');
+    assert.equal(orders.ageBand(new Date(now - 15 * 60000).toISOString(), now), 'aging');
+    assert.equal(orders.ageBand(new Date(now - 25 * 60000).toISOString(), now), 'late');
+  });
+});
+
+// ---------- API integration ----------
+describe('api', () => {
+  test('unauthenticated requests are rejected', async () => {
+    const res = await call('GET', '/residents');
+    assert.equal(res.status, 401);
+  });
+  test('lockout: 5 bad logins lock the account', async () => {
+    for (let i = 0; i < 5; i++) await call('POST', '/login', { body: { login_name: 'ben', password: 'nope' } });
+    const res = await call('POST', '/login', { body: { login_name: 'ben', password: 'demo-server' } });
+    assert.equal(res.status, 423);
+  });
+  test('role permissions: server cannot manage residents or staff', async () => {
+    const ava = await login('ava', 'demo-server');
+    assert.equal((await call('POST', '/residents', { cookie: ava, body: { first_name: 'X', last_name: 'Y', apartment_number: '999' } })).status, 403);
+    assert.equal((await call('GET', '/staff', { cookie: ava })).status, 403);
+    assert.equal((await call('GET', '/reports/summary', { cookie: ava })).status, 403);
+  });
+  test('role permissions: kitchen cannot create orders or parties', async () => {
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    assert.equal((await call('POST', '/parties', { cookie: kitchen, body: { table_id: 'tbl-1', meal_period: 'lunch', seats: [{ seat_number: 1, resident_id: 'res-ruth' }] } })).status, 403);
+  });
+  test('resident lookup by apartment number and by last name', async () => {
+    const ava = await login('ava', 'demo-server');
+    const byApt = await call('GET', '/residents?q=204', { cookie: ava });
+    assert.equal(byApt.body.length, 1);
+    assert.equal(byApt.body[0].last_name, 'Ellis');
+    const byName = await call('GET', '/residents?q=alvarez', { cookie: ava });
+    assert.equal(byName.body.length, 1);
+    assert.equal(byName.body[0].apartment_number, '218');
+  });
+  test('seeded celebration flag: Margaret has a birthday today (demo)', async () => {
+    const ava = await login('ava', 'demo-server');
+    const res = await call('GET', '/residents/res-margaret', { cookie: ava });
+    assert.equal(res.body.celebration.birthday_today, true);
+  });
+
+  async function buildParty(cookie, seats, period = 'lunch') {
+    const res = await call('POST', '/parties', { cookie, body: { table_id: 'tbl-2', meal_period: period, seats } });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return res.body;
+  }
+
+  test('party of six seat-by-seat incl. a guest seat; send; kitchen flow; served', async () => {
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const party = await buildParty(ava, [
+      { seat_number: 1, resident_id: 'res-ruth' },
+      { seat_number: 2, resident_id: 'res-george' },
+      { seat_number: 3, resident_id: 'res-evelyn' },
+      { seat_number: 4, resident_id: 'res-frank' },
+      { seat_number: 5, resident_id: 'res-beatrice' },
+      { seat_number: 6, guest_label: 'Guest — Mrs. Lane’s daughter' },
+    ]);
+    assert.equal(party.seats.length, 6);
+    const seat = (n) => party.seats.find((s) => s.seat_number === n);
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [
+      { seat_id: seat(1).id, menu_item_id: 'mi-garden-salad' },
+      { seat_id: seat(6).id, menu_item_id: 'mi-grilled-chicken' },
+    ] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.status, 'sent');
+    // server cannot advance to preparing
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: ava, body: { to: 'preparing' } })).status, 403);
+    // kitchen advances
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'preparing' } })).status, 200);
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } })).status, 200);
+    // owning server marks served
+    const served = await call('POST', `/orders/${order.body.id}/status`, { cookie: ava, body: { to: 'served' } });
+    assert.equal(served.status, 200);
+    assert.equal(served.body.status, 'served');
+    // kitchen load reflects completion
+    const load = await call('GET', '/kitchen/load', { cookie: kitchen });
+    assert.equal(load.body.completed_today >= 1, true);
+  });
+
+  test('party table of 20 seats (residents + guests) flows through send and kitchen', async () => {
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const residentIds = ['res-margaret', 'res-harold', 'res-dorothy', 'res-walter', 'res-ruth', 'res-george', 'res-evelyn', 'res-frank', 'res-beatrice'];
+    const seats = residentIds.map((id, i) => ({ seat_number: i + 1, resident_id: id }));
+    for (let n = 10; n <= 20; n++) seats.push({ seat_number: n, guest_label: `Guest — party visitor ${n - 9}` });
+    const party = await buildParty(ava, seats);
+    assert.equal(party.seats.length, 20);
+    const seat = (n) => party.seats.find((s) => s.seat_number === n);
+    assert.equal(seat(20).guest_label, 'Guest — party visitor 11');
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [
+      { seat_id: seat(5).id, menu_item_id: 'mi-garden-salad' },
+      { seat_id: seat(20).id, menu_item_id: 'mi-grilled-chicken' },
+    ] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.status, 'sent');
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'preparing' } })).status, 200);
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } })).status, 200);
+    const served = await call('POST', `/orders/${order.body.id}/status`, { cookie: ava, body: { to: 'served' } });
+    assert.equal(served.status, 200);
+    assert.equal(served.body.status, 'served');
+  });
+
+  test('HARD STOP: peanut item for allergic resident is refused (422)', async () => {
+    const ava = await login('ava', 'demo-server');
+    const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-margaret' }]);
+    const res = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-peanut-noodles' }] } });
+    assert.equal(res.status, 422);
+    assert.equal(res.body.blocked[0].conflicts[0].type, 'allergen');
+  });
+
+  test('manager override sends the blocked item and writes an audit row', async () => {
+    const ava = await login('ava', 'demo-server');
+    const mgr = await login('manager', 'demo-manager');
+    const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-walter' }]);
+    const body = { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-shrimp' }] };
+    assert.equal((await call('POST', '/orders', { cookie: ava, body })).status, 422); // shellfish allergy
+    const ok = await call('POST', '/orders', { cookie: ava, body: { ...body, override: { login_name: 'manager', password: 'demo-manager' } } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    assert.equal(ok.body.items[0].dietary_override, true);
+    const audit = await call('GET', '/audit', { cookie: mgr });
+    assert.ok(audit.body.some((a) => a.action === 'dietary_override'));
+    // a wrong manager password does not override
+    const party2 = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-walter' }], 'dinner');
+    const bad = await call('POST', '/orders', { cookie: ava, body: { party_id: party2.id, items: [{ seat_id: party2.seats[0].id, menu_item_id: 'mi-shrimp' }], override: { login_name: 'manager', password: 'wrong' } } });
+    assert.equal(bad.status, 422);
+  });
+
+  test('alcohol hard stop for a flagged resident (Frank, dinner)', async () => {
+    const ben = await login('ben', 'demo-server').catch(() => null);
+    // ben may be locked in an earlier test run order; use ava instead
+    const ava = await login('ava', 'demo-server');
+    const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-frank' }], 'dinner');
+    const res = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-house-wine' }] } });
+    assert.equal(res.status, 422);
+    assert.equal(res.body.blocked[0].conflicts[0].type, 'alcohol-restricted');
+  });
+
+  test("86'd item cannot be sent; kitchen can work the 86 board", async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const ava = await login('ava', 'demo-server');
+    assert.equal((await call('PATCH', '/menu/mi-lemonade', { cookie: kitchen, body: { is_86d: true } })).status, 200);
+    const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-ruth' }]);
+    const res = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-lemonade' }] } });
+    assert.equal(res.status, 409);
+    assert.equal((await call('PATCH', '/menu/mi-lemonade', { cookie: mgr, body: { is_86d: false } })).status, 200);
+  });
+
+  test('recall: kitchen reopens a ready ticket', async () => {
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-samuel' }]);
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-garden-salad' }] } });
+    await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'preparing' } });
+    await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } });
+    const recalled = await call('POST', `/orders/${order.body.id}/recall`, { cookie: kitchen });
+    assert.equal(recalled.status, 200);
+    assert.equal(recalled.body.status, 'preparing');
+  });
+
+  test('reports: totals, overrides, and missed-meal list', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const rep = await call('GET', '/reports/summary?meal_period=dinner', { cookie: mgr });
+    assert.equal(rep.status, 200);
+    assert.ok(rep.body.total_orders >= 3);
+    assert.ok(rep.body.dietary_overrides.length >= 1);
+    assert.ok(Array.isArray(rep.body.missed_meals));
+    // Margaret had no dinner order in these tests, so she must be flagged.
+    assert.ok(rep.body.missed_meals.some((m) => m.id === 'res-margaret'));
+  });
+
+  test('favorites and quick-repeat data are available per resident', async () => {
+    const ava = await login('ava', 'demo-server');
+    const margaret = await call('GET', '/residents/res-margaret', { cookie: ava });
+    assert.ok(margaret.body.favorites.length >= 2);
+    const last = await call('GET', '/residents/res-ruth/last-order', { cookie: ava });
+    assert.ok(last.body.items.length >= 1);
+  });
+
+  test('setup endpoint refuses once staff exist', async () => {
+    const res = await call('POST', '/setup', { body: { full_name: 'X', login_name: 'x', password: 'y' } });
+    assert.equal(res.status, 403);
+  });
+
+  test('session revocation: logout kills the session', async () => {
+    const ava = await login('ava', 'demo-server');
+    await call('POST', '/logout', { cookie: ava });
+    assert.equal((await call('GET', '/me', { cookie: ava })).status, 401);
+  });
+});
+
+// ---------- Unit: meal plans, coursing, split checks, in-room flow ----------
+const plansLib = require('../lib/plans');
+describe('waves 2-6 units', () => {
+  test('plan cost: credits use price, meals/points use plan_cost_units', () => {
+    const item = { price_cents: 850, plan_cost_units: 1 };
+    assert.equal(plansLib.itemPlanCost(item, { plan_type: 'credits' }), 850);
+    assert.equal(plansLib.itemPlanCost(item, { plan_type: 'meals' }), 1);
+    assert.equal(plansLib.itemPlanCost(item, { plan_type: 'points' }), 1);
+    assert.equal(plansLib.formatBalance({ balance: 42500 }, { plan_type: 'credits' }), '$425.00');
+    assert.equal(plansLib.formatBalance({ balance: 41 }, { plan_type: 'meals' }), '41 meals');
+  });
+  test('coursing: course 1 fires on send, later courses start held', () => {
+    assert.equal(orders.initialCourseStatus(1), 'fired');
+    assert.equal(orders.initialCourseStatus(2), 'held');
+    assert.equal(orders.initialCourseStatus(undefined), 'fired');
+  });
+  test('split checks: resident seats group per resident, guest seats are separate', () => {
+    const seats = [
+      { id: 's1', seat_number: 1, resident_id: 'r1', guest_label: null },
+      { id: 's2', seat_number: 2, resident_id: 'r1', guest_label: null },
+      { id: 's3', seat_number: 3, resident_id: null, guest_label: 'Guest — son' },
+    ];
+    const items = [
+      { id: 'i1', seat_id: 's1', price_cents: 1000, quantity: 1, resident_name: 'Resident One' },
+      { id: 'i2', seat_id: 's2', price_cents: 500, quantity: 2, resident_name: 'Resident One' },
+      { id: 'i3', seat_id: 's3', price_cents: 1200, quantity: 1, resident_name: null },
+    ];
+    const checks = orders.splitChecks({}, items, seats);
+    assert.equal(checks.length, 2);
+    const res = checks.find((c) => c.kind === 'resident');
+    const guest = checks.find((c) => c.kind === 'guest');
+    assert.equal(res.total_cents, 2000);
+    assert.equal(guest.total_cents, 1200);
+    assert.equal(guest.check_key, 'seat:s3');
+  });
+  test('in-room delivery flow replaces served for in-room orders only', () => {
+    const server = { id: 's1', role: 'server' };
+    const inRoom = { status: 'ready', server_id: 's1', order_type: 'in_room' };
+    assert.equal(orders.canTransition(inRoom, 'served', server).ok, false);
+    assert.equal(orders.canTransition(inRoom, 'out_for_delivery', server).ok, true);
+    assert.equal(orders.canTransition({ ...inRoom, status: 'out_for_delivery' }, 'delivered', server).ok, true);
+    assert.equal(orders.canTransition({ ...inRoom, status: 'out_for_delivery' }, 'delivered', { id: 's2', role: 'server' }).ok, false);
+    const dineIn = { status: 'ready', server_id: 's1', order_type: 'dine_in' };
+    assert.equal(orders.canTransition(dineIn, 'out_for_delivery', server).ok, false);
+    assert.equal(orders.canTransition(dineIn, 'served', server).ok, true);
+  });
+});
+
+// ---------- API: Waves 2–6 ----------
+describe('api waves 2-6', () => {
+  async function buildParty(cookie, seats, period = 'lunch', tableId = 'tbl-2') {
+    const res = await call('POST', '/parties', { cookie, body: { table_id: tableId, meal_period: period, seats } });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return res.body;
+  }
+  async function accountFor(cookie, residentId) {
+    const res = await call('GET', '/plans/accounts', { cookie });
+    assert.equal(res.status, 200);
+    return res.body.find((a) => a.resident_id === residentId);
+  }
+
+  test('family menu is public and menu-only; residents stay behind login', async () => {
+    const pub = await call('GET', '/public/menu');
+    assert.equal(pub.status, 200);
+    assert.ok(pub.body.items.some((i) => i.name === 'Baked Salmon'));
+    assert.equal(pub.body.residents, undefined);
+    assert.equal((await call('GET', '/residents')).status, 401);
+  });
+
+  test('Wave 2: plans are manager-only; resident bundle shows the balance', async () => {
+    const ava = await login('ava', 'demo-server');
+    const mgr = await login('manager', 'demo-manager');
+    assert.equal((await call('GET', '/plans', { cookie: ava })).status, 403);
+    const list = await call('GET', '/plans', { cookie: mgr });
+    assert.equal(list.body.length, 3);
+    const margaret = await call('GET', '/residents/res-margaret', { cookie: ava });
+    assert.equal(margaret.body.plan.plan_name, 'Full Board Credits (Demo)');
+    assert.equal(margaret.body.plan.balance_display, '$425.00');
+  });
+
+  test('Wave 2: a credits order deducts the balance and writes a ledger row', async () => {
+    const ava = await login('ava', 'demo-server');
+    const mgr = await login('manager', 'demo-manager');
+    const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-margaret' }], 'breakfast');
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-eggs' }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.items[0].plan_charge_units, 850);
+    const acct = await accountFor(mgr, 'res-margaret');
+    assert.equal(acct.balance, 42500 - 850);
+    const txns = await call('GET', '/plans/transactions?resident_id=res-margaret', { cookie: mgr });
+    assert.ok(txns.body.some((t) => t.kind === 'charge' && t.amount_units === 850 && t.order_id === order.body.id));
+  });
+
+  test('Wave 2: a plan-ineligible item (alcohol) is a hard stop; manager override sends it', async () => {
+    const ava = await login('ava', 'demo-server');
+    const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-margaret' }], 'dinner');
+    const body = { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-house-wine' }] };
+    const blocked = await call('POST', '/orders', { cookie: ava, body });
+    assert.equal(blocked.status, 422);
+    assert.equal(blocked.body.blocked[0].conflicts[0].type, 'plan-ineligible');
+    const ok = await call('POST', '/orders', { cookie: ava, body: { ...body, override: { login_name: 'manager', password: 'demo-manager' } } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  });
+
+  test('Wave 2: a block-policy plan stops an overage order (422), then a small order deducts meals', async () => {
+    const ava = await login('ava', 'demo-server');
+    const mgr = await login('manager', 'demo-manager');
+    // Harold: meals plan, balance 41, policy block. 42 oatmeals cost 42 units.
+    const big = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-harold' }], 'breakfast');
+    const blocked = await call('POST', '/orders', { cookie: ava, body: { party_id: big.id, items: [{ seat_id: big.seats[0].id, menu_item_id: 'mi-oatmeal', quantity: 42 }] } });
+    assert.equal(blocked.status, 422);
+    assert.equal(blocked.body.blocked[0].conflicts[0].type, 'plan-balance');
+    const small = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-harold' }], 'breakfast');
+    const ok = await call('POST', '/orders', { cookie: ava, body: { party_id: small.id, items: [{ seat_id: small.seats[0].id, menu_item_id: 'mi-oatmeal' }] } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    const acct = await accountFor(mgr, 'res-harold');
+    assert.equal(acct.balance, 40);
+    // Manager adjustment restores a meal and leaves a ledger row.
+    const adj = await call('POST', '/plans/accounts/res-harold/adjust', { cookie: mgr, body: { amount_units: 1, note: 'Goodwill meal' } });
+    assert.equal(adj.status, 200);
+    assert.equal(adj.body.balance, 41);
+  });
+
+  test('Wave 2: cancelling an order refunds its plan charge exactly once', async () => {
+    const ava = await login('ava', 'demo-server');
+    const mgr = await login('manager', 'demo-manager');
+    const before = (await accountFor(mgr, 'res-ruth')).balance;
+    const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-ruth' }]);
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(order.status, 201);
+    assert.equal((await accountFor(mgr, 'res-ruth')).balance, before - 1); // 1 point entrée
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: mgr, body: { to: 'cancelled' } })).status, 200);
+    assert.equal((await accountFor(mgr, 'res-ruth')).balance, before);
+    const txns = await call('GET', '/plans/transactions?resident_id=res-ruth', { cookie: mgr });
+    assert.equal(txns.body.filter((t) => t.kind === 'refund' && t.order_id === order.body.id).length, 1);
+  });
+
+  test('Wave 3: pre-order lifecycle — create, submit, review, adjust, approve, release to kitchen', async () => {
+    const ava = await login('ava', 'demo-server');
+    const mgr = await login('manager', 'demo-manager');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const created = await call('POST', '/preorders', { cookie: ava, body: { resident_id: 'res-dorothy', service_date: tomorrow, meal_period: 'breakfast', items: [{ menu_item_id: 'mi-oatmeal' }] } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.status, 'open');
+    const id = created.body.id;
+    assert.equal((await call('POST', `/preorders/${id}/submit`, { cookie: ava })).status, 200);
+    // a server cannot review
+    assert.equal((await call('POST', `/preorders/${id}/review`, { cookie: ava, body: { decision: 'approved' } })).status, 403);
+    const adj = await call('POST', `/preorders/${id}/review`, { cookie: mgr, body: { decision: 'needs_adjustment', note: 'Add a beverage' } });
+    assert.equal(adj.body.status, 'needs_adjustment');
+    const edited = await call('PATCH', `/preorders/${id}`, { cookie: ava, body: { items: [{ menu_item_id: 'mi-oatmeal' }, { menu_item_id: 'mi-rice-pudding' }] } });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.items.length, 2);
+    await call('POST', `/preorders/${id}/submit`, { cookie: ava });
+    const approved = await call('POST', `/preorders/${id}/review`, { cookie: mgr, body: { decision: 'approved' } });
+    assert.equal(approved.body.status, 'approved');
+    const released = await call('POST', `/preorders/${id}/release`, { cookie: mgr });
+    assert.equal(released.status, 201, JSON.stringify(released.body));
+    assert.equal(released.body.status, 'sent');
+    const after = await call('GET', '/preorders?status=released', { cookie: mgr });
+    assert.ok(after.body.some((p) => p.id === id && p.released_order_id === released.body.id));
+    const kds = await call('GET', '/orders?scope=kitchen', { cookie: kitchen });
+    assert.ok(kds.body.some((o) => o.id === released.body.id));
+  });
+
+  test('Wave 3: pre-order hard stop and no-service marking', async () => {
+    const ava = await login('ava', 'demo-server');
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const blocked = await call('POST', '/preorders', { cookie: ava, body: { resident_id: 'res-margaret', service_date: tomorrow, meal_period: 'lunch', items: [{ menu_item_id: 'mi-peanut-noodles' }] } });
+    assert.equal(blocked.status, 422);
+    assert.equal(blocked.body.blocked[0].conflicts[0].type, 'allergen');
+    const created = await call('POST', '/preorders', { cookie: ava, body: { resident_id: 'res-ruth', service_date: tomorrow, meal_period: 'dinner', items: [{ menu_item_id: 'mi-veg-curry' }] } });
+    assert.equal(created.status, 201);
+    const ns = await call('POST', `/preorders/${created.body.id}/no-service`, { cookie: ava, body: { note: 'Resident is out with family' } });
+    assert.equal(ns.body.status, 'no_service');
+  });
+
+  test('Wave 4: coursing holds course 2 until fired; split checks settle separately', async () => {
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const party = await buildParty(ava, [
+      { seat_number: 1, resident_id: 'res-ruth' },
+      { seat_number: 2, guest_label: 'Guest — Mr. Alvarez’s son' },
+    ], 'dinner');
+    const seat = (n) => party.seats.find((s) => s.seat_number === n);
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [
+      { seat_id: seat(1).id, menu_item_id: 'mi-salmon', course: 1 },
+      { seat_id: seat(1).id, menu_item_id: 'mi-choc-cake', course: 2 },
+      { seat_id: seat(2).id, menu_item_id: 'mi-veg-curry', course: 1 },
+    ] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    const cake = order.body.items.find((i) => i.item_name === 'Chocolate Cake');
+    const salmon = order.body.items.find((i) => i.item_name === 'Baked Salmon');
+    assert.equal(cake.course_status, 'held');
+    assert.equal(salmon.course_status, 'fired');
+    // nutrition totals sum facility-entered values only; curry has none entered
+    assert.equal(order.body.nutrition_totals.calories, 380 + 450);
+    assert.equal(order.body.nutrition_complete, false);
+    // server cannot fire a course; kitchen can
+    assert.equal((await call('POST', `/orders/${order.body.id}/fire-course`, { cookie: ava, body: { course: 2 } })).status, 403);
+    const fired = await call('POST', `/orders/${order.body.id}/fire-course`, { cookie: kitchen, body: { course: 2 } });
+    assert.equal(fired.status, 200);
+    assert.equal(fired.body.items.find((i) => i.item_name === 'Chocolate Cake').course_status, 'fired');
+    // split checks
+    const checks = await call('GET', `/orders/${order.body.id}/checks`, { cookie: ava });
+    assert.equal(checks.status, 200);
+    const resCheck = checks.body.checks.find((c) => c.kind === 'resident');
+    const guestCheck = checks.body.checks.find((c) => c.kind === 'guest');
+    assert.equal(resCheck.total_cents, 1650 + 550);
+    assert.equal(guestCheck.total_cents, 1200);
+    // a guest check cannot be charged to a resident plan
+    assert.equal((await call('POST', `/orders/${order.body.id}/checks/settle`, { cookie: ava, body: { check_key: guestCheck.check_key, method: 'plan' } })).status, 400);
+    const settled = await call('POST', `/orders/${order.body.id}/checks/settle`, { cookie: ava, body: { check_key: guestCheck.check_key, method: 'card' } });
+    assert.equal(settled.status, 200);
+    assert.equal(settled.body.status, 'settled');
+    assert.equal((await call('POST', `/orders/${order.body.id}/checks/settle`, { cookie: ava, body: { check_key: guestCheck.check_key, method: 'card' } })).status, 409);
+    const settledRes = await call('POST', `/orders/${order.body.id}/checks/settle`, { cookie: ava, body: { check_key: resCheck.check_key, method: 'plan' } });
+    assert.equal(settledRes.status, 200);
+  });
+
+  test('Wave 5: self-ordering hard-stops with no override; in-room order uses the delivery flow', async () => {
+    const kiosk = await login('kiosk', 'demo-kiosk');
+    const mgr = await login('manager', 'demo-manager');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    // kiosk cannot use staff ordering routes
+    assert.equal((await call('POST', '/parties', { cookie: kiosk, body: { table_id: 'tbl-1', meal_period: 'lunch', seats: [{ seat_number: 1, resident_id: 'res-ruth' }] } })).status, 403);
+    // dietary hard stop applies, and an override attempt does not help
+    const blocked = await call('POST', '/self-orders', { cookie: kiosk, body: { resident_id: 'res-margaret', meal_period: 'lunch', mode: 'kiosk', items: [{ menu_item_id: 'mi-peanut-noodles' }], override: { login_name: 'manager', password: 'demo-manager' } } });
+    assert.equal(blocked.status, 422);
+    // a clean kiosk order goes through
+    const ok = await call('POST', '/self-orders', { cookie: kiosk, body: { resident_id: 'res-margaret', meal_period: 'breakfast', mode: 'kiosk', items: [{ menu_item_id: 'mi-eggs' }] } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    assert.equal(ok.body.order_type, 'dine_in');
+    // in-room order for Ruth: delivery flow, never "served"
+    const room = await call('POST', '/self-orders', { cookie: kiosk, body: { resident_id: 'res-ruth', meal_period: 'lunch', mode: 'in_room', items: [{ menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(room.status, 201, JSON.stringify(room.body));
+    assert.equal(room.body.order_type, 'in_room');
+    assert.equal(room.body.venue, 'in_room');
+    await call('POST', `/orders/${room.body.id}/status`, { cookie: kitchen, body: { to: 'preparing' } });
+    await call('POST', `/orders/${room.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } });
+    assert.equal((await call('POST', `/orders/${room.body.id}/status`, { cookie: mgr, body: { to: 'served' } })).status, 403);
+    assert.equal((await call('POST', `/orders/${room.body.id}/status`, { cookie: mgr, body: { to: 'out_for_delivery' } })).status, 200);
+    const delivered = await call('POST', `/orders/${room.body.id}/status`, { cookie: mgr, body: { to: 'delivered' } });
+    assert.equal(delivered.status, 200);
+    assert.equal(delivered.body.status, 'delivered');
+  });
+
+  test('B-05: resident photo needs manager role and recorded consent', async () => {
+    const ava = await login('ava', 'demo-server');
+    const mgr = await login('manager', 'demo-manager');
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    assert.equal((await call('PUT', '/residents/res-george/photo', { cookie: ava, body: { photo_data_url: png, consent_confirmed: true } })).status, 403);
+    assert.equal((await call('PUT', '/residents/res-george/photo', { cookie: mgr, body: { photo_data_url: png } })).status, 400);
+    assert.equal((await call('PUT', '/residents/res-george/photo', { cookie: mgr, body: { photo_data_url: 'data:text/html;base64,PGI+', consent_confirmed: true } })).status, 400);
+    const ok = await call('PUT', '/residents/res-george/photo', { cookie: mgr, body: { photo_data_url: png, consent_confirmed: true } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.has_photo, true);
+    assert.equal(ok.body.photo_data_url, png);
+    const list = await call('GET', '/residents?q=patel', { cookie: ava });
+    assert.equal(list.body[0].has_photo, true);
+    assert.equal(list.body[0].photo_data_url, undefined);
+    const removed = await call('PUT', '/residents/res-george/photo', { cookie: mgr, body: { photo_data_url: null } });
+    assert.equal(removed.body.has_photo, false);
+  });
+
+  test('B-09: handover notes are written and read across roles', async () => {
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    assert.equal((await call('POST', '/handover', { cookie: ava, body: { note: '  ' } })).status, 400);
+    const created = await call('POST', '/handover', { cookie: ava, body: { note: 'Table 4 needs the low-sodium menu printed large.', meal_period: 'dinner' } });
+    assert.equal(created.status, 201);
+    const rows = await call('GET', '/handover', { cookie: kitchen });
+    assert.ok(rows.body.some((r) => r.note.includes('low-sodium menu') && r.author_name === 'Ava (Demo Server)'));
+  });
+
+  test('kitchen station and venue filters; manager creates a table in a venue', async () => {
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const desserts = await call('GET', '/orders?scope=kitchen&station=dessert', { cookie: kitchen });
+    assert.equal(desserts.status, 200);
+    assert.ok(desserts.body.length >= 1);
+    assert.ok(desserts.body.every((o) => o.items.every((i) => i.station === 'dessert')));
+    assert.equal((await call('POST', '/tables', { cookie: ava, body: { label: 'Nope', venue: 'bistro' } })).status, 403);
+    const table = await call('POST', '/tables', { cookie: mgr, body: { label: 'Bistro Table 9', venue: 'bistro' } });
+    assert.equal(table.status, 201);
+    assert.equal(table.body.venue, 'bistro');
+    const bistroTables = await call('GET', '/tables?venue=bistro', { cookie: ava });
+    assert.ok(bistroTables.body.some((t) => t.label === 'Bistro Table 9'));
+    assert.ok(bistroTables.body.every((t) => t.venue === 'bistro'));
+  });
+
+  test('Wave 6: CSV export carries charges; EHR status is honestly not connected', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    assert.equal((await call('GET', '/reports/export.csv', { cookie: ava })).status, 403);
+    const csv = await call('GET', '/reports/export.csv', { cookie: mgr });
+    assert.equal(csv.status, 200);
+    assert.ok(String(csv.body).startsWith('date,order_id'));
+    assert.ok(String(csv.body).includes('Baked Salmon'));
+    assert.ok(String(csv.body).includes('plan_charge_units') || String(csv.body).includes('1650'));
+    const integ = await call('GET', '/integrations', { cookie: mgr });
+    assert.equal(integ.status, 200);
+    const ehr = integ.body.integrations.find((i) => i.id === 'ehr_adt');
+    assert.equal(ehr.status, 'not_connected');
+    assert.ok(/requires a real facility partner/i.test(ehr.detail));
+    assert.equal(integ.body.integrations.find((i) => i.id === 'billing_export').status, 'available');
+  });
+
+  test('Wave 2: assign and period reset restore the plan allowance', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const assign = await call('POST', '/plans/assign', { cookie: mgr, body: { resident_id: 'res-george', plan_id: 'plan-points', balance: 10 } });
+    assert.equal(assign.status, 201);
+    assert.equal((await accountFor(mgr, 'res-george')).balance, 10);
+    const reset = await call('POST', '/plans/reset-period', { cookie: mgr, body: {} });
+    assert.equal(reset.status, 200);
+    assert.equal((await accountFor(mgr, 'res-george')).balance, 300);
+    assert.equal((await accountFor(mgr, 'res-margaret')).balance, 90000);
+  });
+
+  test('menu create carries price, plan cost, and facility-entered nutrition', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const created = await call('POST', '/menu', { cookie: mgr, body: { name: 'Demo Soup', meal_period: 'lunch', category: 'starter', price_cents: 999, plan_cost_units: 1, nutrition: { calories: 100, sodium_mg: 200 } } });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.price_cents, 999);
+    assert.equal(created.body.nutrition.calories, 100);
+  });
+});
