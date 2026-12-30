@@ -341,3 +341,59 @@ grant all privileges on preorders to service_role;
 grant all privileges on preorder_items to service_role;
 grant all privileges on check_payments to service_role;
 grant all privileges on handover_notes to service_role;
+
+-- =====================================================================
+-- Wave 9 additions (additive; safe to run after the Waves 1–7 schema)
+-- =====================================================================
+
+-- Demo-data loads: one row per load, holding the manifest of record
+-- ids the load inserted (post-remap, so these are the real database
+-- ids). "Remove demo data" deletes exactly these ids; the API derives
+-- "demo data present" from these records, never from a flag alone.
+create table if not exists demo_loads (
+  id uuid primary key default gen_random_uuid(),
+  manifest jsonb not null default '{}'::jsonb,
+  loaded_by uuid references staff_accounts(id),
+  created_at timestamptz not null default now()
+);
+
+-- Menu cycles: a named rotation of length_weeks weeks starting on
+-- start_date. At most one cycle is active at a time (the API enforces
+-- this). Slots assign menu items to a day of the cycle + meal period.
+create table if not exists menu_cycles (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  length_weeks int not null check (length_weeks between 1 and 6),
+  start_date date not null,
+  active boolean not null default false,
+  created_by uuid references staff_accounts(id),
+  created_at timestamptz not null default now()
+);
+create table if not exists menu_cycle_slots (
+  id uuid primary key default gen_random_uuid(),
+  cycle_id uuid not null references menu_cycles(id) on delete cascade,
+  day_index int not null check (day_index >= 0),
+  meal_period text not null check (meal_period in ('breakfast','lunch','dinner')),
+  menu_item_id uuid not null references menu_items(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (cycle_id, day_index, meal_period, menu_item_id)
+);
+create index if not exists menu_cycle_slots_cycle_idx on menu_cycle_slots(cycle_id);
+
+-- Resident meal feedback: one rating per completed order.
+create table if not exists order_feedback (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null unique references orders(id) on delete cascade,
+  resident_id uuid references residents(id),
+  rating int not null check (rating between 1 and 5),
+  comment text not null default '',
+  meal_period text,
+  created_by uuid references staff_accounts(id),
+  created_at timestamptz not null default now()
+);
+create index if not exists order_feedback_period_idx on order_feedback(meal_period);
+
+grant all privileges on demo_loads to service_role;
+grant all privileges on menu_cycles to service_role;
+grant all privileges on menu_cycle_slots to service_role;
+grant all privileges on order_feedback to service_role;

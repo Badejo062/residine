@@ -170,6 +170,16 @@ function barRowsHtml(obj, esc, metaMap = STATUS_META) {
   }).join('');
 }
 
-const api = { initials, avatarColor, AVATAR_COLORS, FLOOR_STATES, floorStates, floorGridHtml, floorListHtml, checkConflicts, STATUS_META, donutCss, barRowsHtml };
+// ---------------- Designed empty states (Wave 9) ----------------
+// Every major screen teaches its next action instead of showing a
+// blank: a drawn mark, one plain sentence about what belongs here,
+// and the action that fills it. Pure string builder, shared by the
+// app screens and unit-tested with fixtures.
+function emptyState(mark, title, body, actionHtml) {
+  return `<div class="empty-state"><div class="es-mark" aria-hidden="true">${mark}</div>` +
+    `<div class="es-title">${title}</div><p class="es-body">${body}</p>${actionHtml || ''}</div>`;
+}
+
+const api = { initials, avatarColor, AVATAR_COLORS, FLOOR_STATES, floorStates, floorGridHtml, floorListHtml, checkConflicts, STATUS_META, donutCss, barRowsHtml, emptyState };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') window.ResiView = api;

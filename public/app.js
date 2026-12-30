@@ -3,7 +3,7 @@
    renders and collects. An order counts as Sent only after the API
    confirms it. */
 const $ = (id) => document.getElementById(id);
-const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: localStorage.getItem('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [] };
+const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: localStorage.getItem('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: localStorage.getItem('rd-large-text') === '1', cycleSel: null };
 const money = (cents) => `$${((cents || 0) / 100).toFixed(2)}`;
 
 // B-08: Spanish toggle for staff screens. Static screen chrome is
@@ -19,6 +19,22 @@ function applyLang() {
   document.querySelectorAll('[data-i18n]').forEach((el) => { if (dict[el.dataset.i18n]) el.textContent = dict[el.dataset.i18n]; });
   $('lang-toggle').textContent = state.lang === 'en' ? 'ES' : 'EN';
   document.documentElement.lang = state.lang === 'es' ? 'es' : 'en';
+}
+
+// Wave 9: large-text mode for resident-facing surfaces (kiosk /
+// in-room self-ordering and, via the same stored preference, the
+// dining-room board). It is a display preference only — persisted per
+// device in localStorage, like the language choice — and it scales
+// the resident surfaces without changing staff workflows.
+function applyLargeText() {
+  document.body.classList.toggle('large-text', state.largeText);
+  const btn = $('text-toggle');
+  if (btn) btn.textContent = state.largeText ? 'A− Regular text' : 'A+ Large text';
+}
+// Wave 9: skeleton loading rows in the design system's shapes, shown
+// while a screen's first data is in flight (never as fake content).
+function skeletonRows(n = 3) {
+  return `<div class="skeleton-wrap" aria-hidden="true">${'<div class="skeleton-row"><span class="sk sk-block"></span><span class="sk sk-line"></span></div>'.repeat(n)}</div>`;
 }
 
 async function api(path, options = {}) {
@@ -220,10 +236,11 @@ document.querySelectorAll('#view-server .tab').forEach((t) => t.addEventListener
 }));
 document.querySelectorAll('#view-manager .tab').forEach((t) => t.addEventListener('click', () => {
   document.querySelectorAll('#view-manager .tab').forEach((x) => x.classList.toggle('active', x === t));
-  for (const name of ['home', 'residents', 'menu', 'staff', 'plans', 'preorders', 'reports', 'features', 'settings']) $(`mtab-${name}`).hidden = name !== t.dataset.mtab;
+  for (const name of ['home', 'residents', 'menu', 'cycles', 'staff', 'plans', 'preorders', 'reports', 'features', 'settings']) $(`mtab-${name}`).hidden = name !== t.dataset.mtab;
   if (t.dataset.mtab === 'home') loadManagerHome();
   if (t.dataset.mtab === 'residents') loadManagerResidents();
   if (t.dataset.mtab === 'menu') loadManagerMenu();
+  if (t.dataset.mtab === 'cycles') loadCycles();
   if (t.dataset.mtab === 'staff') loadManagerStaff();
   if (t.dataset.mtab === 'plans') loadPlans();
   if (t.dataset.mtab === 'preorders') loadManagerPreorders();
@@ -236,6 +253,11 @@ $('lang-toggle').addEventListener('click', () => {
   localStorage.setItem('rd-lang', state.lang);
   applyLang();
 });
+$('text-toggle').addEventListener('click', () => {
+  state.largeText = !state.largeText;
+  localStorage.setItem('rd-large-text', state.largeText ? '1' : '0');
+  applyLargeText();
+});
 
 // ---------------- Server: home ----------------
 async function loadServerHome() {
@@ -246,7 +268,7 @@ async function loadServerHome() {
   } catch { $('load-box').textContent = 'Kitchen load unavailable.'; }
   const orders = await api('/orders?scope=mine').catch(() => []);
   state.myOrders = orders;
-  $('my-orders').innerHTML = orders.length ? orders.slice().reverse().map(orderCard).join('') : '<p class="muted">No orders yet today. Start a table to take your first order.</p>';
+  $('my-orders').innerHTML = orders.length ? orders.slice().reverse().map(orderCard).join('') : ResiView.emptyState('🧾', 'No orders yet today', 'Tap a free table on the floor above — or start from the New table tab — and the orders you send will appear here with their live status.', '');
   bindOrderCardActions($('my-orders'));
   loadFloor();
 }
@@ -255,6 +277,14 @@ function bindOrderCardActions(root) {
   root.querySelectorAll('[data-serve]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.serve, 'served')));
   root.querySelectorAll('[data-deliver]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.deliver, b.dataset.to)));
   root.querySelectorAll('[data-checks]').forEach((b) => b.addEventListener('click', () => toggleChecks(b.dataset.checks)));
+  root.querySelectorAll('[data-rate]').forEach((b) => b.addEventListener('click', async () => {
+    const [orderId, rating] = b.dataset.rate.split(':');
+    const input = root.querySelector(`[data-fb-comment="${orderId}"]`);
+    try {
+      await api(`/orders/${orderId}/feedback`, { method: 'POST', body: { rating: Number(rating), comment: input ? input.value : '' } });
+      loadServerHome();
+    } catch (e) { alert(e.message); }
+  }));
 }
 
 // ---------------- Dining-room floor view (Wave 8) ----------------
@@ -266,6 +296,7 @@ function bindOrderCardActions(root) {
 async function loadFloor() {
   const box = $('floor-box');
   if (!box) return;
+  if (!box.querySelector('.floor-table')) box.innerHTML = skeletonRows(2);
   const [tables, orders] = await Promise.all([
     api('/tables').catch(() => []),
     api('/orders?scope=floor').catch(() => []),
@@ -276,7 +307,7 @@ async function loadFloor() {
     .map(([, m]) => `<span><span class="floor-dot" style="background:${m.color}"></span>${m.label}</span>`).join('');
   box.innerHTML = state.floorStates.length
     ? (state.floorView === 'list' ? ResiView.floorListHtml(state.floorStates, esc) : ResiView.floorGridHtml(state.floorStates, esc))
-    : '<p class="muted">No tables are set up yet. A manager can add tables under Settings.</p>';
+    : ResiView.emptyState('🪑', 'No tables in the dining room yet', 'Tables are the floor plan servers work from. A manager adds them under Settings — then every table shows here with its live state.', '');
   box.querySelectorAll('[data-floor-table]').forEach((b) => b.addEventListener('click', () => floorTableTap(b.dataset.floorTable)));
 }
 function floorTableTap(tableId) {
@@ -306,6 +337,21 @@ $('floor-view-list').addEventListener('click', () => { state.floorView = 'list';
 setInterval(() => {
   if (state.me && !$('view-server').hidden && !$('tab-home').hidden) loadFloor();
 }, 30000);
+// Wave 9: one-tap meal ratings (1–5 as faces). Offered only on
+// completed orders (served / delivered) — the API refuses feedback
+// on anything else — and only while the feedback module is on.
+const RATING_FACES = ['😞', '😕', '😐', '🙂', '😊'];
+function feedbackHtml(o) {
+  if (o.feedback) {
+    return `<div class="fb-done">Meal rated ${'★'.repeat(o.feedback.rating)}${'☆'.repeat(5 - o.feedback.rating)}${o.feedback.comment ? ` — “${esc(o.feedback.comment)}”` : ''}</div>`;
+  }
+  if ((o.status === 'served' || o.status === 'delivered') && feat('resident_feedback')) {
+    return `<div class="fb-row"><span class="fb-q">How was this meal?</span>` +
+      RATING_FACES.map((f, i) => `<button class="fb-face" data-rate="${o.id}:${i + 1}" title="${i + 1} of 5" aria-label="Rate ${i + 1} of 5">${f}</button>`).join('') +
+      `<input class="fb-comment" data-fb-comment="${o.id}" placeholder="Optional comment" aria-label="Optional comment"></div>`;
+  }
+  return '';
+}
 function orderCard(o) {
   const mins = Math.max(0, Math.round((Date.now() - new Date(o.sent_at)) / 60000));
   const items = o.items.map((i) => `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' (HELD)' : ''}` : ''}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}`).join('<br>');
@@ -314,7 +360,7 @@ function orderCard(o) {
   if (o.status === 'ready' && o.order_type === 'in_room') actions = `<button class="btn primary small" data-deliver="${o.id}" data-to="out_for_delivery">Out for delivery</button> `;
   if (o.status === 'out_for_delivery') actions = `<button class="btn primary small" data-deliver="${o.id}" data-to="delivered">Mark delivered</button> `;
   return `<div class="ticket ${o.age_band}"><strong>${esc(o.table_label || 'Table')}</strong> · ${esc(o.meal_period || '')}${o.order_type === 'in_room' ? ' · <span class="badge">In-room tray</span>' : ''} · <span class="status">${esc(o.status)}</span> · <span class="age">${mins} min</span><br>${items}<br>${actions}` +
-    `<button class="btn small" data-checks="${o.id}">Split checks</button><div id="checks-${o.id}"></div></div>`;
+    `<button class="btn small" data-checks="${o.id}">Split checks</button><div id="checks-${o.id}"></div>${feedbackHtml(o)}</div>`;
 }
 async function toggleChecks(orderId) {
   const box = $(`checks-${orderId}`);
@@ -348,7 +394,7 @@ $('lookup-q').addEventListener('input', () => {
     await ensureMenuAll();
     $('lookup-results').innerHTML = rows.length ? rows.map((r) =>
       residentCard(r, `<button class="btn small primary" data-start-table="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">Start a table</button>`)).join('')
-      : '<p class="muted">No residents match that search.</p>';
+      : ResiView.emptyState('🔎', 'No residents match that search', 'Try a first name, a last name, or an apartment number. If the person is new, a manager adds them under Residents first.', '');
     document.querySelectorAll('[data-start-table]').forEach((b) => b.addEventListener('click', () => {
       if (!state.seats.some((s) => s.resident_id === b.dataset.startTable)) {
         state.seats.push({ resident_id: b.dataset.startTable, label: b.dataset.name });
@@ -617,6 +663,7 @@ $('override-confirm').addEventListener('click', async () => {
 // ---------------- Kitchen ----------------
 async function loadKitchen() {
   if ($('view-kitchen').hidden) return;
+  if (!$('kds-tickets').innerHTML) $('kds-tickets').innerHTML = skeletonRows(3);
   try {
     const load = await api('/kitchen/load');
     $('kds-load').textContent = `Open tickets: ${load.open_tickets} (sent ${load.by_status.sent}, preparing ${load.by_status.preparing}, ready ${load.by_status.ready})` +
@@ -650,7 +697,7 @@ async function loadKitchen() {
       `<div class="muted">Server ${esc(o.server_name || '')}${o.order_type === 'in_room' ? ' · <span class="badge">In-room tray</span>' : ''}</div><div class="t-items">${items}</div>${actions}</div>`;
   };
   if (!tickets.length) {
-    $('kds-tickets').innerHTML = '<p class="muted">No open tickets. New orders will appear here the moment a server sends them.</p>';
+    $('kds-tickets').innerHTML = ResiView.emptyState('🍳', 'The kitchen is clear', 'No open tickets right now. The moment a server sends an order, its ticket lands here — oldest first, with allergen flags and course holds.', '');
   } else if ($('kds-station').value) {
     $('kds-tickets').innerHTML = tickets.map((o) => kdsTicket(o, null, true)).join('');
   } else {
@@ -734,8 +781,174 @@ async function loadManagerHome() {
     ${(a.locked_accounts || []).length ? a.locked_accounts.map((x) => `<div class="result-row"><div>🔒 <strong>${esc(x.full_name)}</strong> (${esc(x.login_name)}) is locked out after too many failed sign-ins. Reset their password under Staff &amp; roster to unlock.</div></div>`).join('') : ''}
     ${a.dietary_overrides_today ? `<div class="result-row"><div>⛔ ${a.dietary_overrides_today} dietary override(s) today — see the override log under Reports.</div></div>` : ''}
     ${(a.residents_without_order_today || []).length ? `<div class="result-row"><div>🍽️ No order yet today for: ${a.residents_without_order_today.map((r) => `${esc(r.name)} (Apt ${esc(r.apartment_number)})`).join(', ')} — worth a check-in at the next meal.</div></div>` : '<div class="result-row"><div>Every resident has an order today.</div></div>'}
-    <p><button class="btn" id="dash-refresh">${icon('check')} Refresh</button> <a class="btn" href="/board.html" target="_blank" rel="noopener">${icon('board')} Open the dining-room menu board</a></p>`;
+    <p><button class="btn" id="dash-refresh">${icon('check')} Refresh</button> <a class="btn" href="/board.html" target="_blank" rel="noopener">${icon('board')} Open the dining-room menu board</a></p>
+    <div id="gs-box">${skeletonRows(2)}</div>`;
   $('dash-refresh').addEventListener('click', loadManagerHome);
+  loadGettingStarted();
+}
+
+// Wave 9: getting-started checklist + demo data tools on the manager
+// Home. The checklist is computed by the API from real rows (demo
+// records never count toward the real steps), and each unfinished
+// step jumps to the tab that completes it. The demo panel loads the
+// fictional seed dataset into this live facility — every record
+// flagged as demo — and removes exactly those records again.
+async function loadGettingStarted() {
+  const box = $('gs-box');
+  if (!box) return;
+  const [gs, demo] = await Promise.all([
+    api('/manager/getting-started').catch(() => null),
+    api('/demo-data').catch(() => null),
+  ]);
+  if (!gs) { box.innerHTML = ''; return; }
+  const tabFor = { residents: 'residents', menu: 'menu', staff: 'staff', first_order: 'home' };
+  const stepsHtml = gs.steps.map((s) => `<div class="gs-step ${s.done ? 'done' : ''}">
+      <span class="gs-mark">${s.done ? icon('check') : ''}</span>
+      <div class="gs-main"><div class="gs-label">${esc(s.label)}${s.done ? ` <span class="muted">(${s.count})</span>` : ''}</div>
+      <div class="muted">${esc(s.hint)}</div></div>
+      ${s.done ? '' : `<button class="btn small" data-gs-go="${tabFor[s.id]}">Go</button>`}
+    </div>`).join('');
+  const demoCounts = demo && demo.loaded
+    ? Object.entries(demo.counts).filter(([, n]) => n > 0).map(([t, n]) => `${n} ${t.replace(/_/g, ' ')}`).join(' · ')
+    : '';
+  box.innerHTML = `<h3>Getting started — ${gs.done_count} of ${gs.steps.length} done</h3>
+    ${gs.all_done ? '<p class="ok-note">Your dining room is set up. Everything below is live and ready for service.</p>' : stepsHtml}
+    <div class="demo-panel">
+      <div class="dp-main"><div class="dp-title">🧪 Explore with demo data</div>
+      <p class="muted">Load the fictional demo dining room — residents, menus, staff logins, and meal plans, all clearly flagged as demo — to explore every screen with real-looking content. Removing it deletes exactly those records and nothing else; your own residents, menus, and staff are never touched.</p>
+      ${demo && demo.loaded ? `<p><span class="badge party">Demo data is loaded</span> <span class="muted">${esc(demoCounts)}</span></p>` : ''}
+      </div>
+      ${demo && demo.loaded
+        ? '<button class="btn danger" id="demo-remove">Remove demo data</button>'
+        : '<button class="btn primary" id="demo-load">Load demo data</button>'}
+      <span id="demo-msg" class="muted" role="status"></span>
+    </div>`;
+  box.querySelectorAll('[data-gs-go]').forEach((b) => b.addEventListener('click', () => {
+    const tab = document.querySelector(`#view-manager [data-mtab="${b.dataset.gsGo}"]`);
+    if (tab) tab.click();
+  }));
+  const loadBtn = $('demo-load');
+  if (loadBtn) loadBtn.addEventListener('click', async () => {
+    loadBtn.disabled = true;
+    $('demo-msg').textContent = 'Loading demo data…';
+    try {
+      const res = await api('/demo-data/load', { method: 'POST' });
+      const total = Object.values(res.inserted || {}).reduce((a, n) => a + n, 0);
+      $('demo-msg').textContent = `Loaded ${total} demo records. The amber demo banner is on — everything flagged demo can be removed in one click.`;
+      state.settings = await api('/settings').catch(() => state.settings);
+      if (state.settings && state.settings.demo_data) $('demo-banner').hidden = false;
+      loadManagerHome();
+    } catch (e) { $('demo-msg').textContent = e.message; loadBtn.disabled = false; }
+  });
+  const removeBtn = $('demo-remove');
+  if (removeBtn) removeBtn.addEventListener('click', async () => {
+    if (!confirm('Remove all demo data? Only the flagged demo records are deleted — your own residents, menus, and staff stay exactly as they are.')) return;
+    removeBtn.disabled = true;
+    $('demo-msg').textContent = 'Removing demo data…';
+    try {
+      const res = await api('/demo-data/remove', { method: 'POST' });
+      const total = Object.values(res.removed || {}).reduce((a, n) => a + n, 0);
+      const retired = Object.values(res.fallback || {}).reduce((a, n) => a + n, 0);
+      $('demo-msg').textContent = `Removed ${total} demo records${retired ? `; ${retired} record(s) that live orders referenced were retired (hidden) instead of deleted, so order history stays intact` : ''}.`;
+      state.settings = await api('/settings').catch(() => state.settings);
+      if (state.settings) $('demo-banner').hidden = !state.settings.demo_data;
+      loadManagerHome();
+    } catch (e) { $('demo-msg').textContent = e.message; removeBtn.disabled = false; }
+  });
+}
+
+// ---------------- Menu cycle planner (Wave 9, manager) ----------------
+// A cycle is a rotation of 1–6 weeks. The manager assigns existing
+// menu items to day-of-cycle + meal period slots; while a cycle is
+// active, the daily menu everywhere (order entry, kitchen, family
+// menu, dining-room board) resolves from it. The API does the date
+// math; this screen only collects assignments and previews results.
+async function loadCycles() {
+  const box = $('mtab-cycles');
+  if (!feat('menu_cycle_planner')) {
+    box.innerHTML = `<h2>Menu cycles</h2>` + ResiView.emptyState('🗓️', 'The menu cycle planner is turned off', 'Turn it on under Features & Plugins to plan rotating menus. While it is off, every screen shows the full menu.', '');
+    return;
+  }
+  box.innerHTML = `<h2>Menu cycles</h2>${skeletonRows(3)}`;
+  const [cycleList, menuAll] = await Promise.all([
+    api('/menu-cycles').catch(() => null),
+    ensureMenuAll(),
+  ]);
+  if (!cycleList) { box.innerHTML = '<h2>Menu cycles</h2><p class="muted">The planner could not be loaded.</p>'; return; }
+  if (!state.cycleSel || !cycleList.some((c) => c.id === state.cycleSel)) {
+    const active = cycleList.find((c) => c.active);
+    state.cycleSel = active ? active.id : (cycleList[0] ? cycleList[0].id : null);
+  }
+  const sel = cycleList.find((c) => c.id === state.cycleSel) || null;
+  const today = new Date().toISOString().slice(0, 10);
+  const dayLabel = (cycle, dayIndex) => {
+    const d = new Date(`${cycle.start_date}T12:00:00`);
+    d.setDate(d.getDate() + dayIndex);
+    return `Week ${Math.floor(dayIndex / 7) + 1} · ${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`;
+  };
+  const slotItems = (cycle, dayIndex, period) => {
+    const slot = cycle.slots.find((s) => s.day_index === dayIndex && s.meal_period === period);
+    return slot ? slot.menu_item_ids : [];
+  };
+  box.innerHTML = `<h2>Menu cycles</h2>
+    <p class="muted">Plan a rotating menu once, and the dining room runs on it: while a cycle is <strong>active</strong>, the menu on order entry, the kitchen screen, the family menu, and the dining-room board for each day comes from that day's slots. Dishes not assigned to a day do not appear that day. Dietary hard stops and meal-plan rules apply to cycle dishes exactly as they do to the full menu.</p>
+    <h3>Create a cycle</h3>
+    <div class="row"><input id="cy-name" placeholder="Cycle name (e.g., Spring rotation)"><label>Length <select id="cy-weeks">${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n} week${n > 1 ? 's' : ''}</option>`).join('')}</select></label><label>Starts <input id="cy-start" type="date" value="${today}"></label></div>
+    <button class="btn primary" id="cy-create">Create cycle</button> <span id="cy-msg" class="muted"></span>
+    ${cycleList.length ? `<h3>Your cycles</h3>` + cycleList.map((c) => `<div class="result-row"><div><strong>${esc(c.name)}</strong> · ${c.length_weeks} week(s) · starts ${esc(c.start_date)} · ${c.slots.reduce((a, s) => a + s.menu_item_ids.length, 0)} dish assignment(s) ${c.active ? '<span class="badge">Active — the dining room is running on this cycle</span>' : ''}</div>
+      <span><button class="btn small" data-cy-edit="${c.id}">${sel && sel.id === c.id ? 'Editing below' : 'Edit days'}</button>
+      ${c.active ? `<button class="btn small" data-cy-active="${c.id}:0">Deactivate</button>` : `<button class="btn small" data-cy-active="${c.id}:1">Make active</button>`}
+      <button class="btn small danger" data-cy-del="${c.id}">Delete</button></span></div>`).join('') : ResiView.emptyState('🗓️', 'No menu cycles yet', 'Create your first cycle above, then assign dishes to its days. Until a cycle is active, every screen shows the full menu.', '')}
+    ${sel ? `<h3>Days — ${esc(sel.name)}</h3>
+    <p class="muted">Pick the dishes for each day and meal, then save that meal. A meal with no dishes saved shows nothing that day — that is how a closed or special-service day is planned.</p>
+    ${Array.from({ length: sel.total_days }, (_, d) => `<div class="cycle-day"><div class="cy-day-head">${dayLabel(sel, d)}</div>` +
+      ['breakfast', 'lunch', 'dinner'].map((p) => {
+        const chosen = slotItems(sel, d, p);
+        const options = menuAll.filter((i) => i.meal_period === p);
+        return `<div class="cy-slot"><span class="cy-period">${esc(p)}</span><select multiple size="4" id="cy-slot-${d}-${p}" aria-label="Day ${d + 1} ${p} dishes">${options.map((i) => `<option value="${i.id}" ${chosen.includes(i.id) ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select><button class="btn small" data-cy-save="${d}:${p}">Save ${esc(p)}</button></div>`;
+      }).join('') + '</div>').join('')}
+    <h3>Preview any day</h3>
+    <div class="row"><label>Date <input id="cy-prev-date" type="date" value="${today}"></label><button class="btn" id="cy-preview">Preview this day</button></div>
+    <div id="cy-prev-out"></div>` : ''}`;
+  $('cy-create').addEventListener('click', async () => {
+    try {
+      const created = await api('/menu-cycles', { method: 'POST', body: { name: $('cy-name').value, length_weeks: Number($('cy-weeks').value), start_date: $('cy-start').value } });
+      state.cycleSel = created.id;
+      loadCycles();
+    } catch (e) { $('cy-msg').textContent = e.message; }
+  });
+  box.querySelectorAll('[data-cy-edit]').forEach((b) => b.addEventListener('click', () => { state.cycleSel = b.dataset.cyEdit; loadCycles(); }));
+  box.querySelectorAll('[data-cy-active]').forEach((b) => b.addEventListener('click', async () => {
+    const [id, val] = b.dataset.cyActive.split(':');
+    try { await api(`/menu-cycles/${id}`, { method: 'PATCH', body: { active: val === '1' } }); loadCycles(); }
+    catch (e) { alert(e.message); }
+  }));
+  box.querySelectorAll('[data-cy-del]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('Delete this menu cycle and all its day assignments? Menu items themselves are not deleted.')) return;
+    try { await api(`/menu-cycles/${b.dataset.cyDel}`, { method: 'DELETE' }); if (state.cycleSel === b.dataset.cyDel) state.cycleSel = null; loadCycles(); }
+    catch (e) { alert(e.message); }
+  }));
+  box.querySelectorAll('[data-cy-save]').forEach((b) => b.addEventListener('click', async () => {
+    const [day, period] = b.dataset.cySave.split(':');
+    const select = $(`cy-slot-${day}-${period}`);
+    const ids = [...select.selectedOptions].map((o) => o.value);
+    try {
+      await api(`/menu-cycles/${sel.id}/slots`, { method: 'PUT', body: { day_index: Number(day), meal_period: period, menu_item_ids: ids } });
+      b.textContent = 'Saved ✓';
+      setTimeout(loadCycles, 600);
+    } catch (e) { alert(e.message); }
+  }));
+  const prevBtn = $('cy-preview');
+  if (prevBtn) prevBtn.addEventListener('click', async () => {
+    const out = $('cy-prev-out');
+    try {
+      const data = await api(`/menu-cycles/preview?date=${encodeURIComponent($('cy-prev-date').value)}&cycle_id=${encodeURIComponent(sel.id)}`);
+      out.innerHTML = `<p><strong>${esc(data.date)}</strong> falls on <strong>day ${data.position.day_index + 1} of ${data.position.total_days}</strong> of “${esc(data.cycle.name)}” (week ${data.position.week} of ${data.position.total_weeks}, ${esc(data.position.weekday_name)}).</p>` +
+        ['breakfast', 'lunch', 'dinner'].map((p) => `<h4>${esc(p)}</h4>` + (data.periods[p].length
+          ? data.periods[p].map((i) => `<div class="seat-chip"><span>${esc(i.name)} <span class="muted">(${esc(i.category)})</span>${i.is_86d ? ' <span class="badge allergy">86 today</span>' : ''}</span></div>`).join('')
+          : '<p class="muted">No dishes assigned — nothing would be served from the cycle this meal.</p>')).join('');
+    } catch (e) { out.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+  });
 }
 
 // Wave 7: Features & Plugins — every row is a module that really exists
@@ -767,6 +980,7 @@ async function loadManagerResidents() {
   const rows = await api('/residents').catch(() => []);
   await ensureMenuAll();
   $('mtab-residents').innerHTML = `<h2>Residents</h2>` +
+    (rows.length ? '' : ResiView.emptyState('👥', 'No residents yet', 'Residents are the heart of ResiDine — every order, dietary record, and meal plan hangs off a resident profile. Add the first resident with the form below, or load the demo data from the Home tab to explore with a fictional dining room first.', '')) +
     rows.map((r) => residentCard(r, `<button class="btn small" data-diet="${r.id}">Edit dietary</button><button class="btn small" data-photo="${r.id}">${r.has_photo ? 'Replace photo' : 'Add photo'}</button>${r.has_photo ? `<button class="btn small" data-photo-remove="${r.id}">Remove photo</button>` : ''}`) +
       `<div class="result-row" id="photo-row-${r.id}" hidden><div><input type="file" id="photo-file-${r.id}" accept="image/*"><label style="font-weight:400"><input type="checkbox" id="photo-consent-${r.id}" style="width:auto"> The resident or their representative has consented to this photo being stored for identity confirmation at the table.</label></div><button class="btn small primary" data-photo-upload="${r.id}">Upload photo</button></div>`).join('') +
     `<h3>Add resident</h3><div class="row"><input id="nr-first" placeholder="First name"><input id="nr-last" placeholder="Last name"><input id="nr-apt" placeholder="Apartment #"></div>
@@ -814,7 +1028,7 @@ async function loadManagerMenu() {
   const otherPeriods = [...new Set(items.map((i) => i.meal_period))].filter((p) => !periods.includes(p));
   const groupHtml = (p) => `<h3 class="menu-group-head">${esc(p)}</h3><div class="menu-admin-grid">` +
     items.filter((i) => i.meal_period === p).map((i) => `<div class="menu-admin-card ${i.is_86d ? 'is86' : ''}">${miArt(i.category)}<div class="ma-main"><div class="ma-name">${esc(i.name)} · ${money(i.price_cents)}</div><div class="ma-meta">${esc(i.category)} · station ${esc(i.station || 'kitchen')} · ${i.plan_eligible === false ? 'not plan-eligible' : `plan ${i.plan_cost_units != null ? i.plan_cost_units : 1} unit(s)`}${i.allergen_tags.length ? `<br>Contains: ${esc(i.allergen_tags.join(', '))}` : ''}</div></div><button class="btn small" data-m86="${i.id}:${i.is_86d ? '0' : '1'}">${i.is_86d ? 'Un-86' : '86 it'}</button></div>`).join('') + '</div>';
-  $('mtab-menu').innerHTML = `<h2>Menu</h2>` + [...periods, ...otherPeriods].map(groupHtml).join('') +
+  $('mtab-menu').innerHTML = `<h2>Menu</h2>` + (items.length ? [...periods, ...otherPeriods].map(groupHtml).join('') : ResiView.emptyState('🍽️', 'The menu is empty', 'Nothing can be ordered until dishes exist. Add the first dish with the form below — name, meal, category, allergen tags, and price — and it appears on order entry, the kitchen screen, and the family menu right away.', '')) +
     `<h3>Add menu item</h3><div class="row"><input id="nm-name" placeholder="Name"><select id="nm-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select><select id="nm-cat"><option>entrée</option><option>starter</option><option>side</option><option>beverage</option><option>alcohol</option><option>dessert</option></select></div>
      <div class="row"><input id="nm-allergens" placeholder="Allergen tags (comma separated)"><input id="nm-flags" placeholder="Nutrition flags: high-sugar, high-sodium…"><select id="nm-texture"><option>regular</option><option>mechanical soft</option><option>pureed</option></select></div>
      <div class="row"><input id="nm-price" type="number" min="0" step="1" placeholder="Price (cents, e.g. 850 = $8.50)"><input id="nm-plancost" type="number" min="0" step="1" placeholder="Plan cost (units, e.g. 1)"><select id="nm-station"><option>kitchen</option><option>grill</option><option>salad</option><option>bar</option><option>dessert</option></select></div>
@@ -884,6 +1098,7 @@ async function loadReports() {
   if (!rep) { $('mtab-reports').innerHTML = '<h2>Reports</h2><p class="muted">Reports unavailable.</p>'; return; }
   const kv = (obj) => Object.entries(obj || {}).map(([k, v]) => `${esc(k)}: ${v}`).join('\n') || '—';
   $('mtab-reports').innerHTML = `<h2>Reports — ${esc(rep.date)}</h2>
+    ${rep.total_orders === 0 ? ResiView.emptyState('📊', 'No orders to report yet today', 'Reports are computed from real orders, checks, and plan charges. As soon as the first order is sent today, this page fills in — orders by meal and server, the override log, and the missed-meal check.', '') : ''}
     <p><strong>Total orders:</strong> ${rep.total_orders} · <strong>Average send-to-ready:</strong> ${rep.avg_send_to_ready_minutes != null ? `${rep.avg_send_to_ready_minutes} min` : '—'}</p>
     <h3>Orders by meal period</h3><p class="kv">${kv(rep.by_meal_period)}</p>
     <h3>Orders by server</h3><p class="kv">${kv(rep.by_server)}</p>
@@ -892,11 +1107,116 @@ async function loadReports() {
     <h3>⚠ Missed-meal check — dinner</h3><p class="kv">${rep.missed_meals && rep.missed_meals.length ? rep.missed_meals.map((m) => `${esc(m.name)} (Apt ${esc(m.apartment_number)}) — no dinner order yet; please check on them.`).join('\n') : 'Every resident has a dinner order.'}</p>
     <h3>Billing / accounting export</h3>
     <p><a class="btn" href="/api/reports/export.csv" download>⬇ Download today's charges (CSV)</a></p>
-    <div id="integrations-box"><p class="muted">Loading integration status…</p></div>`;
+    <div id="integrations-box"><p class="muted">Loading integration status…</p></div>
+    <div id="prod-box"></div>
+    <div id="feedback-box"></div>
+    <div id="stmt-box"></div>`;
   api('/integrations').then((data) => {
     $('integrations-box').innerHTML = '<h3>Integrations</h3>' + data.integrations.map((i) =>
       `<div class="result-row"><div><strong>${esc(i.name)}</strong> — ${i.status === 'available' ? '<span class="badge">Available</span>' : '<span class="badge allergy">Not connected</span>'}<br><span class="muted">${esc(i.detail)}</span></div></div>`).join('');
   }).catch(() => { $('integrations-box').innerHTML = ''; });
+  loadProductionSheet();
+  loadFeedbackReport();
+  loadStatements();
+}
+
+// Wave 9: kitchen production sheet — counts by item and station for a
+// date + meal, from approved/released pre-orders plus the day's sent
+// orders. The sources are printed on the sheet; nothing is forecast.
+async function loadProductionSheet() {
+  const box = $('prod-box');
+  if (!box) return;
+  if (!feat('kitchen_production_sheet')) { box.innerHTML = ''; return; }
+  const today = new Date().toISOString().slice(0, 10);
+  box.innerHTML = `<h3>Kitchen production sheet</h3>
+    <p class="muted">How many of each dish the kitchen should produce for one meal — counted from approved pre-orders plus orders already sent that day. Sources are named on the sheet itself.</p>
+    <div class="row"><label>Date <input id="prod-date" type="date" value="${today}"></label><label>Meal <select id="prod-period"><option>breakfast</option><option>lunch</option><option selected>dinner</option></select></label><button class="btn" id="prod-load">Build sheet</button><button class="btn" id="prod-print" disabled>${icon('print')} Print sheet</button></div>
+    <div id="prod-out"><p class="muted">Choose a date and meal, then build the sheet.</p></div>`;
+  let lastData = null;
+  $('prod-load').addEventListener('click', async () => {
+    const out = $('prod-out');
+    out.innerHTML = skeletonRows(3);
+    try {
+      lastData = await api(`/reports/production?date=${encodeURIComponent($('prod-date').value)}&meal_period=${encodeURIComponent($('prod-period').value)}`);
+      $('prod-print').disabled = false;
+      const stations = [...new Set(lastData.rows.map((r) => r.station))];
+      out.innerHTML = `<p class="muted">Sources — pre-orders: ${esc(lastData.sources.preorders)} (${lastData.preorder_count}). Orders: ${esc(lastData.sources.orders)} (${lastData.order_count}).</p>` +
+        (lastData.rows.length ? stations.map((st) => `<h4>Station: ${esc(st)}</h4><table class="grid"><tr><th>Dish</th><th>Pre-orders</th><th>Sent orders</th><th>Total to produce</th></tr>` +
+          lastData.rows.filter((r) => r.station === st).map((r) => `<tr><td>${esc(r.name)}</td><td>${r.preorder_qty}</td><td>${r.order_qty}</td><td><strong>${r.total_qty}</strong></td></tr>`).join('') + '</table>').join('') +
+          `<p><strong>Totals:</strong> ${lastData.totals.preorder_qty} from pre-orders · ${lastData.totals.order_qty} from sent orders · <strong>${lastData.totals.total_qty} to produce</strong></p>`
+          : ResiView.emptyState('🍳', 'Nothing to produce for this meal yet', 'No approved pre-orders and no sent orders match this date and meal. The sheet fills in as pre-orders are approved and servers send orders.', ''));
+    } catch (e) { out.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+  });
+  $('prod-print').addEventListener('click', () => {
+    if (!lastData) return;
+    const w = window.open('', '_blank', 'width=760,height=900');
+    if (!w) { alert('Pop-ups are blocked; allow them to print the sheet.'); return; }
+    const stations = [...new Set(lastData.rows.map((r) => r.station))];
+    const css = `@page{margin:12mm}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#000;margin:0}h1{font-size:22px;margin:0 0 2px}h2{font-size:14px;text-transform:uppercase;letter-spacing:.1em;border-bottom:2px solid #000;padding-bottom:2px;margin:16px 0 4px}.meta{font-size:13px;margin:0 0 10px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #bbb;padding:5px 6px;text-align:left}td.n,th.n{text-align:right}.foot{margin-top:14px;font-size:12px}`;
+    const sections = stations.map((st) => `<h2>Station — ${esc(st)}</h2><table><tr><th>Dish</th><th class="n">Pre-orders</th><th class="n">Sent orders</th><th class="n">Total</th></tr>` +
+      lastData.rows.filter((r) => r.station === st).map((r) => `<tr><td>${esc(r.name)}</td><td class="n">${r.preorder_qty}</td><td class="n">${r.order_qty}</td><td class="n"><strong>${r.total_qty}</strong></td></tr>`).join('') + '</table>').join('');
+    w.document.write(`<!DOCTYPE html><html><head><title>Production sheet — ${esc(lastData.meal_period)} ${esc(lastData.date)}</title><style>${css}</style></head><body><h1>Production sheet — ${esc(lastData.meal_period)}, ${esc(lastData.date)}</h1><p class="meta">Pre-orders counted: ${esc(lastData.sources.preorders)} (${lastData.preorder_count}). Orders counted: ${esc(lastData.sources.orders)} (${lastData.order_count}).</p>${sections}<p><strong>Total to produce: ${lastData.totals.total_qty}</strong> (${lastData.totals.preorder_qty} pre-order + ${lastData.totals.order_qty} sent orders)</p><p class="foot">Printed from ResiDine. Counts reflect the moment this sheet was built; the kitchen display remains the live record.</p><script>window.onload=()=>window.print()<\/script></body></html>`);
+    w.document.close();
+  });
+}
+
+// Wave 9: resident feedback report — averages and recent comments by
+// meal period, from ratings residents left on completed orders.
+async function loadFeedbackReport() {
+  const box = $('feedback-box');
+  if (!box) return;
+  if (!feat('resident_feedback')) { box.innerHTML = ''; return; }
+  const data = await api('/reports/feedback').catch(() => null);
+  if (!data) { box.innerHTML = ''; return; }
+  const stars = (avg) => avg == null ? '—' : `${'★'.repeat(Math.round(avg))}${'☆'.repeat(5 - Math.round(avg))} ${avg}/5`;
+  box.innerHTML = `<h3>Resident meal feedback</h3>
+    ${data.overall.count ? `<p><strong>Overall:</strong> ${stars(data.overall.average)} from ${data.overall.count} rating(s)</p>
+    <p class="kv">${['breakfast', 'lunch', 'dinner'].map((p) => `${p}: ${data.by_period[p].count ? `${data.by_period[p].average}/5 (${data.by_period[p].count})` : 'no ratings yet'}`).join('\n')}</p>
+    <h4>Recent comments</h4>
+    ${data.recent.filter((r) => r.comment).length ? data.recent.filter((r) => r.comment).map((r) => `<div class="result-row"><div>${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)} — “${esc(r.comment)}”<br><span class="muted">${esc(r.resident_name || 'Guest')} ${r.apartment_number ? `(Apt ${esc(r.apartment_number)})` : ''} · ${esc(r.meal_period || '')} · ${esc(new Date(r.created_at).toLocaleString())}</span></div></div>`).join('') : '<p class="muted">Ratings so far have no written comments.</p>'}`
+    : ResiView.emptyState('😊', 'No meal feedback yet', 'After an order is served or delivered, the resident can leave a one-tap rating on the kiosk or in-room screen (and on the server\'s order card). Averages and comments will appear here.', '')}`;
+}
+
+// Wave 9: month-end resident statements — per-resident totals from
+// settled checks and the meal-plan ledger for one month, printable
+// per resident and exportable as CSV.
+async function loadStatements() {
+  const box = $('stmt-box');
+  if (!box) return;
+  if (!feat('monthly_statements')) { box.innerHTML = ''; return; }
+  const month = new Date().toISOString().slice(0, 7);
+  box.innerHTML = `<h3>Month-end resident statements</h3>
+    <p class="muted">What each resident's dining actually came to for a month — settled checks and meal-plan ledger rows only. A resident with no activity shows honest zeros.</p>
+    <div class="row"><label>Month <input id="stmt-month" type="month" value="${month}"></label><button class="btn" id="stmt-load">Build statements</button><a class="btn" id="stmt-csv" href="#" download>⬇ Statements CSV</a></div>
+    <div id="stmt-out"><p class="muted">Choose a month, then build the statements.</p></div>`;
+  const syncCsv = () => { $('stmt-csv').href = `/api/reports/statements.csv?month=${encodeURIComponent($('stmt-month').value)}`; };
+  syncCsv();
+  $('stmt-month').addEventListener('change', syncCsv);
+  $('stmt-load').addEventListener('click', async () => {
+    const out = $('stmt-out');
+    const m = $('stmt-month').value;
+    out.innerHTML = skeletonRows(3);
+    try {
+      const data = await api(`/reports/statements?month=${encodeURIComponent(m)}`);
+      out.innerHTML = data.residents.length ? `<table class="grid"><tr><th>Resident</th><th>Plan</th><th>Settled</th><th>Plan charges</th><th>Overages</th><th>Adjustments</th><th>Refunds</th><th></th></tr>` +
+        data.residents.map((r) => `<tr><td>${esc(r.name)} <span class="muted">(Apt ${esc(r.apartment_number)})</span></td><td>${esc(r.plan_name || '—')}${r.balance_display ? `<br><span class="muted">Balance ${esc(r.balance_display)}</span>` : ''}</td><td>${money(r.settled_cents)} (${r.settled_count})</td><td>${r.charges_units}</td><td>${r.overage_units}</td><td>${r.adjustments_units}</td><td>${r.refunds_units}</td><td><button class="btn small" data-stmt-print="${r.resident_id}">Print</button></td></tr>`).join('') +
+        `</table><p><strong>All residents:</strong> ${money(data.totals.settled_cents)} settled across ${data.totals.settled_count} check(s) · ${data.totals.charges_units} plan charge unit(s) · ${data.totals.overage_units} overage unit(s).</p>`
+        : ResiView.emptyState('🧾', `No dining activity in ${esc(m)}`, 'No settled checks and no meal-plan ledger rows fall in this month. Statements appear here as soon as a check is settled or a plan is charged.', '');
+      out.querySelectorAll('[data-stmt-print]').forEach((b) => b.addEventListener('click', () => printStatement(b.dataset.stmtPrint, m)));
+    } catch (e) { out.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+  });
+}
+async function printStatement(residentId, month) {
+  let st;
+  try { st = await api(`/reports/statements/${residentId}?month=${encodeURIComponent(month)}`); }
+  catch (e) { alert(e.message); return; }
+  const w = window.open('', '_blank', 'width=760,height=900');
+  if (!w) { alert('Pop-ups are blocked; allow them to print the statement.'); return; }
+  const css = `@page{margin:14mm}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#000;margin:0}h1{font-size:22px;margin:0 0 2px}h2{font-size:14px;text-transform:uppercase;letter-spacing:.1em;border-bottom:2px solid #000;padding-bottom:2px;margin:16px 0 4px}.meta{font-size:13px;margin:0 0 10px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #bbb;padding:5px 6px;text-align:left}td.n,th.n{text-align:right}.foot{margin-top:14px;font-size:12px}`;
+  const checkRows = st.checks.length ? st.checks.map((c) => `<tr><td>${esc(new Date(c.settled_at).toLocaleDateString())}</td><td>${esc(c.label || c.check_key)}</td><td>${esc(c.method || '')}</td><td class="n">${money(c.amount_cents)}</td></tr>`).join('') : '<tr><td colspan="4">No settled checks this month.</td></tr>';
+  const txnRows = st.transactions.length ? st.transactions.map((t) => `<tr><td>${esc(new Date(t.created_at).toLocaleDateString())}</td><td>${esc(t.kind)}</td><td>${esc(t.note || '')}</td><td class="n">${t.amount_units}</td></tr>`).join('') : '<tr><td colspan="4">No meal-plan activity this month.</td></tr>';
+  w.document.write(`<!DOCTYPE html><html><head><title>Statement — ${esc(st.resident.name)} — ${esc(month)}</title><style>${css}</style></head><body><h1>Dining statement — ${esc(month)}</h1><p class="meta">${esc(st.resident.name)} · Apartment ${esc(st.resident.apartment_number)}${st.plan ? ` · Meal plan: ${esc(st.plan.name)} (${esc(st.plan.plan_type)})` : ' · No meal plan'}${st.account ? ` · Current balance: ${esc(st.account.balance_display)}` : ''}</p><h2>Settled checks — total ${money(st.totals.settled_cents)}</h2><table><tr><th>Date</th><th>Check</th><th>Paid by</th><th class="n">Amount</th></tr>${checkRows}</table><h2>Meal-plan activity</h2><table><tr><th>Date</th><th>Kind</th><th>Note</th><th class="n">Units</th></tr>${txnRows}</table><p>Charges ${st.totals.charges_units} · Overages ${st.totals.overage_units} · Adjustments ${st.totals.adjustments_units} · Refunds ${st.totals.refunds_units} · Resets ${st.totals.resets_units}</p><p class="foot">Statement generated from ResiDine dining records for ${esc(month)}. Amounts reflect settled checks and meal-plan ledger entries only.</p><script>window.onload=()=>window.print()<\/script></body></html>`);
+  w.document.close();
 }
 async function loadSettingsTab() {
   const s = await api('/settings');
@@ -1128,6 +1448,7 @@ $('self-search').addEventListener('input', () => {
       $('self-builder').hidden = false;
       await loadSelfMenu();
       renderSelfReview();
+      checkSelfFeedback();
     }));
   }, 200);
 });
@@ -1140,6 +1461,27 @@ async function loadSelfMenu() {
   }));
 }
 $('self-period').addEventListener('change', () => { if (state.selfResident) loadSelfMenu(); });
+// Wave 9: the only feedback prompt on the resident surfaces. After a
+// resident's order has been served (kiosk) or delivered (in-room),
+// this offers one tap to rate it, with an optional comment. It never
+// appears for open orders — the API decides what is due.
+async function checkSelfFeedback() {
+  const box = $('self-feedback');
+  if (!box || !state.selfResident || !feat('resident_feedback')) { if (box) box.innerHTML = ''; return; }
+  const due = await api(`/residents/${state.selfResident.id}/feedback-due`).catch(() => null);
+  if (!due || !due.order_id) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="fb-card"><h3>How was your ${esc(due.meal_period || 'meal')}?</h3>
+    <p class="muted">Tap a face to rate the meal that was ${due.status === 'delivered' ? 'brought to your room' : 'served to you'}.</p>
+    <div class="fb-faces">${RATING_FACES.map((f, i) => `<button class="fb-face big" data-self-rate="${i + 1}" title="${i + 1} of 5" aria-label="Rate ${i + 1} of 5">${f}</button>`).join('')}</div>
+    <label>Anything to tell the kitchen? (optional)<input id="self-fb-comment" placeholder="Optional comment"></label>
+    <p id="self-fb-msg" class="muted" role="status"></p></div>`;
+  box.querySelectorAll('[data-self-rate]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      await api(`/orders/${due.order_id}/feedback`, { method: 'POST', body: { rating: Number(b.dataset.selfRate), comment: $('self-fb-comment').value } });
+      box.innerHTML = '<div class="fb-card"><h3>Thank you! 💚</h3><p class="muted">Your rating helps the kitchen team. It has been shared with the dining manager.</p></div>';
+    } catch (e) { $('self-fb-msg').textContent = e.message; }
+  }));
+}
 function renderSelfReview() {
   $('self-review').innerHTML = state.selfCart.length ? state.selfCart.map((c, i) =>
     `<div class="seat-chip"><span>${esc(c.item_name)} ×${c.quantity}</span><button class="btn small" data-self-del="${i}">Remove</button></div>`).join('')
@@ -1156,6 +1498,7 @@ $('self-send').addEventListener('click', async () => {
     $('self-msg').textContent = $('self-mode').value === 'in_room'
       ? 'Thank you — your order is with the kitchen and will be brought to your room.'
       : 'Thank you — your order is with the kitchen.';
+    checkSelfFeedback();
   } catch (e) {
     // No override exists on this channel by design: the resident is told
     // in plain words and a staff member helps (server-side hard stop).
@@ -1164,4 +1507,5 @@ $('self-send').addEventListener('click', async () => {
 });
 
 applyLang();
+applyLargeText();
 boot();

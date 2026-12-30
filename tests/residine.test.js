@@ -725,7 +725,9 @@ describe('wave 7 units', () => {
     const s = features.normalizeSettings({ alcohol_enabled: true });
     assert.equal(s.login_attempts, 5);
     for (const f of features.FEATURES) assert.equal(s.features[f.id], true, f.id);
-    assert.equal(features.FEATURES.length, 8);
+    // Wave 9: four more real modules registered (menu cycles,
+    // production sheet, resident feedback, monthly statements).
+    assert.equal(features.FEATURES.length, 12);
   });
   test('stored feature states and a valid threshold are honored', () => {
     const s = features.normalizeSettings({ features: { menu_board: false }, login_attempts: 3 });
@@ -771,13 +773,13 @@ describe('api wave 7', () => {
     for (const f of features.FEATURES) assert.equal(s.body.features[f.id], true, f.id);
   });
 
-  test('Wave 7: features board is manager-only and lists all eight real modules', async () => {
+  test('Wave 7: features board is manager-only and lists all real modules', async () => {
     const mgr = await login('manager', 'demo-manager');
     const ava = await login('ava', 'demo-server');
     assert.equal((await call('GET', '/features', { cookie: ava })).status, 403);
     const board = await call('GET', '/features', { cookie: mgr });
     assert.equal(board.status, 200);
-    assert.equal(board.body.features.length, 8);
+    assert.equal(board.body.features.length, 12); // 8 Wave 7 modules + 4 Wave 9 modules
     assert.deepEqual(board.body.features.map((f) => f.id).sort(), [...features.FEATURE_IDS].sort());
     assert.ok(board.body.features.every((f) => f.enabled === true));
     assert.ok(board.body.features.every((f) => ['server', 'interface'].includes(f.enforcement)));
@@ -1035,5 +1037,324 @@ describe('api wave 8', () => {
     assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: ava, body: { to: 'cancelled' } })).status, 200);
     const floor2 = await call('GET', '/orders?scope=floor', { cookie: kitchen });
     assert.ok(!floor2.body.some((o) => o.id === order.body.id));
+  });
+});
+
+// ---------- Wave 9: cycles units, demo data, planner, production,
+// feedback, statements, getting started ----------
+const cyclesLib = require('../lib/cycles');
+// (viewkit is already required by the Wave 8 section above.)
+
+describe('wave 9 units: menu cycle math', () => {
+  const cycle = { length_weeks: 2, start_date: '2026-01-05' }; // a Monday
+  test('validation: lengths 1-6 and real dates only', () => {
+    assert.equal(cyclesLib.isValidLengthWeeks(1), true);
+    assert.equal(cyclesLib.isValidLengthWeeks(6), true);
+    assert.equal(cyclesLib.isValidLengthWeeks(0), false);
+    assert.equal(cyclesLib.isValidLengthWeeks(7), false);
+    assert.equal(cyclesLib.isValidLengthWeeks(2.5), false);
+    assert.equal(cyclesLib.isValidDateString('2026-01-05'), true);
+    assert.equal(cyclesLib.isValidDateString('2026-02-30'), false);
+    assert.equal(cyclesLib.isValidDateString('Jan 5 2026'), false);
+  });
+  test('day index: start is 0, weeks advance, both ends wrap', () => {
+    assert.equal(cyclesLib.totalDays(cycle), 14);
+    assert.equal(cyclesLib.dayIndexFor(cycle, '2026-01-05'), 0);
+    assert.equal(cyclesLib.dayIndexFor(cycle, '2026-01-12'), 7);
+    assert.equal(cyclesLib.dayIndexFor(cycle, '2026-01-18'), 13);
+    // One day past the end wraps to the start (week rollover).
+    assert.equal(cyclesLib.dayIndexFor(cycle, '2026-01-19'), 0);
+    // One day before the start wraps to the last day.
+    assert.equal(cyclesLib.dayIndexFor(cycle, '2026-01-04'), 13);
+    assert.equal(cyclesLib.dayIndexFor(cycle, 'not-a-date'), null);
+  });
+  test('position: week and weekday labels', () => {
+    const p = cyclesLib.positionFor(cycle, '2026-01-14');
+    assert.equal(p.day_index, 9);
+    assert.equal(p.week, 2);
+    assert.equal(p.total_weeks, 2);
+    assert.equal(p.total_days, 14);
+    assert.equal(p.weekday_name, 'Wednesday');
+  });
+  test('itemsForDate buckets slots by period and de-dupes', () => {
+    const slots = [
+      { day_index: 0, meal_period: 'lunch', menu_item_id: 'a' },
+      { day_index: 0, meal_period: 'lunch', menu_item_id: 'a' },
+      { day_index: 0, meal_period: 'lunch', menu_item_id: 'b' },
+      { day_index: 0, meal_period: 'dinner', menu_item_id: 'c' },
+      { day_index: 1, meal_period: 'lunch', menu_item_id: 'd' },
+    ];
+    const res = cyclesLib.itemsForDate(slots, cycle, '2026-01-05');
+    assert.deepEqual(res.byPeriod.lunch, ['a', 'b']);
+    assert.deepEqual(res.byPeriod.dinner, ['c']);
+    assert.deepEqual(res.byPeriod.breakfast, []);
+    // Rollover: two weeks later resolves to the same day.
+    const rolled = cyclesLib.itemsForDate(slots, cycle, '2026-01-19');
+    assert.deepEqual(rolled.byPeriod.lunch, ['a', 'b']);
+  });
+  test('viewkit emptyState teaches the next action', () => {
+    const html = viewkit.emptyState('🍽️', 'The menu is empty', 'Add the first dish below.', '<button>Go</button>');
+    assert.ok(html.includes('empty-state'));
+    assert.ok(html.includes('The menu is empty'));
+    assert.ok(html.includes('Add the first dish below.'));
+  });
+});
+
+describe('api wave 9', () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const plusDays = (base, n) => { const d = new Date(`${base}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+  test('Wave 9: menu cycles — CRUD, slot resolution, rollover preview, order entry on a resolved menu', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    // Validation + role gating.
+    assert.equal((await call('POST', '/menu-cycles', { cookie: ava, body: { name: 'X', length_weeks: 2, start_date: today } })).status, 403);
+    assert.equal((await call('POST', '/menu-cycles', { cookie: mgr, body: { name: 'X', length_weeks: 9, start_date: today } })).status, 400);
+    assert.equal((await call('POST', '/menu-cycles', { cookie: mgr, body: { name: 'X', length_weeks: 2, start_date: 'Jan 5' } })).status, 400);
+    const created = await call('POST', '/menu-cycles', { cookie: mgr, body: { name: 'Wave 9 Test Rotation', length_weeks: 1, start_date: today } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.active, true); // first cycle activates by default
+    assert.equal(created.body.total_days, 7);
+    const cycleId = created.body.id;
+    // Assign day 0 lunch.
+    const put = await call('PUT', `/menu-cycles/${cycleId}/slots`, { cookie: mgr, body: { day_index: 0, meal_period: 'lunch', menu_item_ids: ['mi-garden-salad', 'mi-tomato-soup'] } });
+    assert.equal(put.status, 200, JSON.stringify(put.body));
+    assert.equal((await call('PUT', `/menu-cycles/${cycleId}/slots`, { cookie: mgr, body: { day_index: 7, meal_period: 'lunch', menu_item_ids: [] } })).status, 400); // beyond the cycle
+    assert.equal((await call('PUT', `/menu-cycles/${cycleId}/slots`, { cookie: mgr, body: { day_index: 0, meal_period: 'lunch', menu_item_ids: ['mi-nope'] } })).status, 400);
+    // Resolution: today's lunch is exactly the two assigned dishes;
+    // breakfast (no slots) is empty; tomorrow's lunch is empty.
+    const lunch = await call('GET', `/menu?date=${today}&meal_period=lunch`, { cookie: ava });
+    assert.deepEqual(lunch.body.map((i) => i.id).sort(), ['mi-garden-salad', 'mi-tomato-soup']);
+    assert.equal((await call('GET', `/menu?date=${today}&meal_period=breakfast`, { cookie: ava })).body.length, 0);
+    assert.equal((await call('GET', `/menu?date=${plusDays(today, 1)}&meal_period=lunch`, { cookie: ava })).body.length, 0);
+    // Preview: today is day 0; +7 days rolls over to day 0 (1-week cycle).
+    const prev = await call('GET', `/menu-cycles/preview?date=${today}`, { cookie: mgr });
+    assert.equal(prev.body.position.day_index, 0);
+    assert.deepEqual(prev.body.periods.lunch.map((i) => i.id).sort(), ['mi-garden-salad', 'mi-tomato-soup']);
+    const rolled = await call('GET', `/menu-cycles/preview?date=${plusDays(today, 7)}`, { cookie: mgr });
+    assert.equal(rolled.body.position.day_index, 0);
+    assert.deepEqual(rolled.body.periods.lunch.map((i) => i.id).sort(), ['mi-garden-salad', 'mi-tomato-soup']);
+    // Order entry from the cycle-resolved menu: take an item the cycle
+    // serves today and send a real order with it.
+    const resolvedItem = lunch.body.find((i) => i.id === 'mi-garden-salad');
+    const party = await call('POST', '/parties', { cookie: ava, body: { table_id: 'tbl-2', meal_period: 'lunch', seats: [{ seat_number: 1, resident_id: 'res-ruth' }] } });
+    assert.equal(party.status, 201, JSON.stringify(party.body));
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.body.id, items: [{ seat_id: party.body.seats[0].id, menu_item_id: resolvedItem.id }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    // A second cycle does not steal activation until asked.
+    const second = await call('POST', '/menu-cycles', { cookie: mgr, body: { name: 'Second Rotation', length_weeks: 2, start_date: today } });
+    assert.equal(second.body.active, false);
+    const act = await call('PATCH', `/menu-cycles/${second.body.id}`, { cookie: mgr, body: { active: true } });
+    assert.equal(act.body.active, true);
+    const list = await call('GET', '/menu-cycles', { cookie: mgr });
+    assert.equal(list.body.find((c) => c.id === cycleId).active, false);
+    // Module off: planner routes refuse and menus fall back to full.
+    await call('PATCH', '/settings', { cookie: mgr, body: { features: { menu_cycle_planner: false } } });
+    assert.equal((await call('GET', '/menu-cycles', { cookie: mgr })).status, 403);
+    const full = await call('GET', `/menu?date=${today}&meal_period=lunch`, { cookie: ava });
+    assert.ok(full.body.length > 2, 'planner off → full menu returns');
+    await call('PATCH', '/settings', { cookie: mgr, body: { features: { menu_cycle_planner: true } } });
+    // Cleanup: remove both cycles so the shared store ends cycle-free.
+    assert.equal((await call('DELETE', `/menu-cycles/${second.body.id}`, { cookie: mgr })).status, 200);
+    assert.equal((await call('DELETE', `/menu-cycles/${cycleId}`, { cookie: mgr })).status, 200);
+    const after = await call('GET', `/menu?date=${today}&meal_period=lunch`, { cookie: ava });
+    assert.ok(after.body.length > 2, 'cycles deleted → full menu returns');
+  });
+
+  test('Wave 9: production sheet counts approved pre-orders plus sent orders, by item and station', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    // Approved pre-order: 3 tomato soups for tonight.
+    const pre = await call('POST', '/preorders', { cookie: ava, body: { resident_id: 'res-frank', service_date: today, meal_period: 'dinner', items: [{ menu_item_id: 'mi-tomato-soup', quantity: 3 }] } });
+    assert.equal(pre.status, 201, JSON.stringify(pre.body));
+    await call('POST', `/preorders/${pre.body.id}/submit`, { cookie: ava });
+    const approved = await call('POST', `/preorders/${pre.body.id}/review`, { cookie: mgr, body: { decision: 'approved' } });
+    assert.equal(approved.body.status, 'approved');
+    // An unapproved pre-order must NOT be counted.
+    const draft = await call('POST', '/preorders', { cookie: ava, body: { resident_id: 'res-frank', service_date: today, meal_period: 'dinner', items: [{ menu_item_id: 'mi-lemonade', quantity: 5 }] } });
+    assert.equal(draft.status, 201);
+    // A sent order tonight: 1 more tomato soup.
+    const party = await call('POST', '/parties', { cookie: ava, body: { table_id: 'tbl-2', meal_period: 'dinner', seats: [{ seat_number: 1, resident_id: 'res-ruth' }] } });
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.body.id, items: [{ seat_id: party.body.seats[0].id, menu_item_id: 'mi-tomato-soup', quantity: 1 }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    const sheet = await call('GET', `/reports/production?date=${today}&meal_period=dinner`, { cookie: kitchen });
+    assert.equal(sheet.status, 200, JSON.stringify(sheet.body));
+    const soup = sheet.body.rows.find((r) => r.menu_item_id === 'mi-tomato-soup');
+    assert.ok(soup, 'tomato soup row exists');
+    assert.equal(soup.preorder_qty, 3);
+    assert.equal(soup.order_qty, 1);
+    assert.equal(soup.total_qty, 4);
+    assert.ok(soup.station, 'row carries its station');
+    assert.ok(!sheet.body.rows.some((r) => r.menu_item_id === 'mi-lemonade'), 'unapproved pre-order is not counted');
+    assert.ok(sheet.body.sources.preorders.includes('Approved'));
+    assert.equal((await call('GET', `/reports/production?date=${today}&meal_period=dinner`, { cookie: ava })).status, 403);
+    assert.equal((await call('GET', `/reports/production?date=${today}`, { cookie: mgr })).status, 400);
+  });
+
+  test('Wave 9: feedback only on completed orders; report math; one rating per order', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const kiosk = await login('kiosk', 'demo-kiosk');
+    const party = await call('POST', '/parties', { cookie: ava, body: { table_id: 'tbl-2', meal_period: 'lunch', seats: [{ seat_number: 1, resident_id: 'res-samuel' }] } });
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.body.id, items: [{ seat_id: party.body.seats[0].id, menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    const oid = order.body.id;
+    // Open order: feedback refused (409), and nothing is due.
+    assert.equal((await call('POST', `/orders/${oid}/feedback`, { cookie: kiosk, body: { rating: 5 } })).status, 409);
+    assert.equal((await call('GET', '/residents/res-samuel/feedback-due', { cookie: kiosk })).body.order_id, null);
+    // Drive the order to served.
+    await call('POST', `/orders/${oid}/status`, { cookie: kitchen, body: { to: 'preparing' } });
+    await call('POST', `/orders/${oid}/status`, { cookie: kitchen, body: { to: 'ready' } });
+    await call('POST', `/orders/${oid}/status`, { cookie: ava, body: { to: 'served' } });
+    // Now it is due for Samuel, on the kiosk surface.
+    const due = await call('GET', '/residents/res-samuel/feedback-due', { cookie: kiosk });
+    assert.equal(due.body.order_id, oid);
+    // Bad rating refused; the kiosk leaves the real one.
+    assert.equal((await call('POST', `/orders/${oid}/feedback`, { cookie: kiosk, body: { rating: 9 } })).status, 400);
+    assert.equal((await call('POST', `/orders/${oid}/feedback`, { cookie: kiosk, body: { rating: 5, comment: 'Loved the salad' } })).status, 201);
+    // One rating per order.
+    assert.equal((await call('POST', `/orders/${oid}/feedback`, { cookie: ava, body: { rating: 1 } })).status, 409);
+    assert.equal((await call('GET', '/residents/res-samuel/feedback-due', { cookie: kiosk })).body.order_id, null);
+    // The order bundle carries the feedback; the report math agrees.
+    const mine = await call('GET', '/orders?scope=mine', { cookie: ava });
+    assert.equal(mine.body.find((o) => o.id === oid).feedback.rating, 5);
+    const rep = await call('GET', '/reports/feedback', { cookie: mgr });
+    assert.equal(rep.body.overall.count, 1);
+    assert.equal(rep.body.overall.average, 5);
+    assert.equal(rep.body.by_period.lunch.average, 5);
+    assert.equal(rep.body.recent[0].comment, 'Loved the salad');
+    assert.equal(rep.body.recent[0].resident_name, 'Samuel Ortiz');
+  });
+
+  test('Wave 9: getting started on the seeded demo store — demo records do not count as real setup', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    assert.equal((await call('GET', '/manager/getting-started', { cookie: ava })).status, 403);
+    const gs = await call('GET', '/manager/getting-started', { cookie: mgr });
+    assert.equal(gs.status, 200);
+    const byId = Object.fromEntries(gs.body.steps.map((s) => [s.id, s]));
+    // Every resident row in this store is demo data, so the residents
+    // step stays open with a real count of zero — demo records never
+    // count toward real setup; that is the point of the checklist.
+    // (Earlier suites legitimately added real menu items and staff
+    // accounts to this shared store, so only the resident step and
+    // the demo flag are pinned here.)
+    assert.equal(byId.residents.done, false);
+    assert.equal(byId.residents.count, 0);
+    assert.equal(gs.body.demo_data_present, true);
+    assert.equal(gs.body.all_done, false);
+  });
+});
+
+describe('api wave 9: statements on fixture data (fresh store)', () => {
+  test('statement totals come from settled checks + plan ledger only; empty month is honest zeros', async () => {
+    const store = createMemoryStore();
+    const app2 = createApp(store);
+    const call2 = (method, path, { cookie, body } = {}) => app2.handle({ method, url: `http://x/api${path}`, headers: cookie ? { cookie } : {}, body: body || {} });
+    await store.insert('staff_accounts', { id: 'mgr-fix', full_name: 'Fixture Manager', login_name: 'boss2', password_hash: auth.hashPassword('boss-pass'), role: 'manager', active: true, failed_attempts: 0, locked_until: null });
+    const loginRes = await call2('POST', '/login', { body: { login_name: 'boss2', password: 'boss-pass' } });
+    assert.equal(loginRes.status, 200);
+    const mgr = loginRes.headers['Set-Cookie'].split(';')[0];
+    const resident = await store.insert('residents', { first_name: 'Fixture', last_name: 'Resident', apartment_number: '900', active: true });
+    const plan = await store.insert('meal_plans', { name: 'Fixture Credits', plan_type: 'credits', overage_policy: 'allow', active: true });
+    await store.insert('resident_plan_accounts', { resident_id: resident.id, plan_id: plan.id, balance: 500, period_label: '2026-03' });
+    const pay = (over) => store.insert('check_payments', { order_id: 'ord-fix', check_key: 'resident:fix', label: 'Fixture Resident', kind: 'resident', resident_id: resident.id, settled_by: 'mgr-fix', ...over });
+    await pay({ amount_cents: 1200, method: 'card', status: 'settled', settled_at: '2026-03-10T12:00:00.000Z' });
+    await pay({ amount_cents: 800, method: 'cash', status: 'settled', settled_at: '2026-03-20T12:00:00.000Z' });
+    await pay({ amount_cents: 999, method: 'card', status: 'settled', settled_at: '2026-04-02T12:00:00.000Z' }); // other month: excluded
+    await pay({ amount_cents: 777, method: 'card', status: 'open', settled_at: null }); // not settled: excluded
+    const txn = (kind, amount_units, created_at) => store.insert('plan_transactions', { account_id: 'acct-fix', resident_id: resident.id, plan_id: plan.id, kind, amount_units, note: '', created_at });
+    // account_id is notional here; statements read by resident.
+    await txn('charge', 300, '2026-03-05T12:00:00.000Z');
+    await txn('charge', 200, '2026-03-06T12:00:00.000Z');
+    await txn('overage', 50, '2026-03-07T12:00:00.000Z');
+    await txn('adjustment', 25, '2026-03-08T12:00:00.000Z');
+    await txn('refund', 40, '2026-03-09T12:00:00.000Z');
+    const list = await call2('GET', '/reports/statements?month=2026-03', { cookie: mgr });
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    assert.equal(list.body.residents.length, 1);
+    const row = list.body.residents[0];
+    assert.equal(row.settled_cents, 2000);
+    assert.equal(row.settled_count, 2);
+    assert.equal(row.charges_units, 500);
+    assert.equal(row.overage_units, 50);
+    assert.equal(row.adjustments_units, 25);
+    assert.equal(row.refunds_units, 40);
+    assert.equal(list.body.totals.settled_cents, 2000);
+    const detail = await call2('GET', `/reports/statements/${resident.id}?month=2026-03`, { cookie: mgr });
+    assert.equal(detail.body.checks.length, 2);
+    assert.equal(detail.body.transactions.length, 5);
+    assert.deepEqual(detail.body.totals.by_method, { card: 1200, cash: 800 });
+    const empty = await call2('GET', `/reports/statements/${resident.id}?month=2026-05`, { cookie: mgr });
+    assert.equal(empty.body.totals.settled_cents, 0);
+    assert.equal(empty.body.totals.charges_units, 0);
+    assert.equal(empty.body.checks.length, 0);
+    const csv = await call2('GET', '/reports/statements.csv?month=2026-03', { cookie: mgr });
+    assert.equal(csv.status, 200);
+    assert.ok(csv.body.includes('Fixture Resident'));
+    assert.ok(csv.body.includes('2000'));
+    assert.equal((await call2('GET', '/reports/statements?month=2026-03', {})).status, 401);
+  });
+});
+
+describe('api wave 9: demo data load and purge (fresh store)', () => {
+  test('load flags everything demo; purge removes exactly those records and nothing else', async () => {
+    const store = createMemoryStore();
+    const app3 = createApp(store);
+    const call3 = (method, path, { cookie, body } = {}) => app3.handle({ method, url: `http://x/api${path}`, headers: cookie ? { cookie } : {}, body: body || {} });
+    const login3 = async (login_name, password) => {
+      const res = await call3('POST', '/login', { body: { login_name, password } });
+      assert.equal(res.status, 200, `login ${login_name}: ${JSON.stringify(res.body)}`);
+      return res.headers['Set-Cookie'].split(';')[0];
+    };
+    const setup = await call3('POST', '/setup', { body: { full_name: 'Owner One', login_name: 'owner', password: 'owner-pass' } });
+    assert.equal(setup.status, 201, JSON.stringify(setup.body));
+    const owner = await login3('owner', 'owner-pass');
+    // One real resident of the facility's own.
+    const real = await call3('POST', '/residents', { cookie: owner, body: { first_name: 'Real', last_name: 'Person', apartment_number: '1' } });
+    assert.equal(real.status, 201, JSON.stringify(real.body));
+    assert.equal((await call3('GET', '/settings', { cookie: owner })).body.demo_data, false);
+    assert.equal((await call3('GET', '/demo-data', { cookie: owner })).body.loaded, false);
+    // Load.
+    const load = await call3('POST', '/demo-data/load', { cookie: owner });
+    assert.equal(load.status, 201, JSON.stringify(load.body));
+    assert.equal(load.body.inserted.residents, 10);
+    assert.equal(load.body.inserted.menu_items, 24);
+    assert.equal(load.body.inserted.staff_accounts, 5);
+    const state = await call3('GET', '/demo-data', { cookie: owner });
+    assert.equal(state.body.loaded, true);
+    assert.equal(state.body.counts.residents, 10);
+    assert.equal((await call3('GET', '/settings', { cookie: owner })).body.demo_data, true);
+    assert.equal((await call3('GET', '/residents', { cookie: owner })).body.length, 11);
+    // Demo logins work while loaded; a second load is refused.
+    const demoMgr = await login3('manager', 'demo-manager');
+    assert.ok(demoMgr);
+    assert.equal((await call3('POST', '/demo-data/load', { cookie: owner })).status, 409);
+    // Getting started: the real resident counts (1), demo does not.
+    const gs = await call3('GET', '/manager/getting-started', { cookie: owner });
+    const byId = Object.fromEntries(gs.body.steps.map((s) => [s.id, s]));
+    assert.equal(byId.residents.done, true);
+    assert.equal(byId.residents.count, 1);
+    assert.equal(byId.menu.done, false);
+    // A server cannot purge; the owner can.
+    const ava = await login3('ava', 'demo-server');
+    assert.equal((await call3('POST', '/demo-data/remove', { cookie: ava })).status, 403);
+    const purge = await call3('POST', '/demo-data/remove', { cookie: owner });
+    assert.equal(purge.status, 200, JSON.stringify(purge.body));
+    assert.equal(purge.body.removed.residents, 10);
+    assert.equal(purge.body.removed.menu_items, 24);
+    // Exactly the demo records are gone; the real resident remains.
+    const after = await call3('GET', '/residents', { cookie: owner });
+    assert.equal(after.body.length, 1);
+    assert.equal(after.body[0].first_name, 'Real');
+    assert.equal((await call3('GET', '/settings', { cookie: owner })).body.demo_data, false);
+    assert.equal((await call3('GET', '/demo-data', { cookie: owner })).body.loaded, false);
+    assert.equal((await call3('POST', '/login', { body: { login_name: 'manager', password: 'demo-manager' } })).status, 401);
+    // Both directions are in the audit log.
+    const auditRows = await call3('GET', '/audit', { cookie: owner });
+    assert.ok(auditRows.body.some((a) => a.action === 'demo_data_load'));
+    assert.ok(auditRows.body.some((a) => a.action === 'demo_data_remove'));
   });
 });

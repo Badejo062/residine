@@ -34,7 +34,7 @@ async function loadBoard() {
     document.getElementById('board-date').textContent = new Date(`${data.date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
     document.getElementById('board-demo').hidden = !data.demo_data;
     const now = currentPeriod();
-    document.getElementById('board-now').textContent = `Now serving · ${now}`;
+    document.getElementById('board-now').textContent = `Now serving · ${now}${data.menu_source === 'cycle' && data.cycle_name ? ` · From the ${data.cycle_name} menu cycle` : ''}`;
     if (shownPeriod !== now) {
       shownPeriod = now;
       const hero = document.getElementById('board-hero-img');
@@ -60,6 +60,23 @@ async function loadBoard() {
     wrap.innerHTML = '<p style="font-size:1.5rem">The menu could not be loaded. Please ask a staff member about today\'s menu.</p>';
   }
 }
+
+// Wave 9: large-text mode, shared with the app through the same
+// per-device preference (localStorage 'rd-large-text'). A display
+// preference only — it changes nothing about the menu data.
+function applyBoardText() {
+  const large = localStorage.getItem('rd-large-text') === '1';
+  document.body.classList.toggle('large-text', large);
+  const btn = document.getElementById('board-text-toggle');
+  if (btn) btn.textContent = large ? 'A− Regular text' : 'A+ Large text';
+}
+const boardTextBtn = document.getElementById('board-text-toggle');
+if (boardTextBtn) boardTextBtn.addEventListener('click', () => {
+  const large = localStorage.getItem('rd-large-text') === '1';
+  localStorage.setItem('rd-large-text', large ? '0' : '1');
+  applyBoardText();
+});
+applyBoardText();
 
 loadBoard();
 setInterval(loadBoard, 60000);

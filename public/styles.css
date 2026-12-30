@@ -331,3 +331,52 @@ body.board{background:#0f2c1c;color:#fdf8ee;font-family:var(--font-ui)}
 /* Print: app chrome never prints; the ticket window carries its own
    print stylesheet (see printTicket in app.js). */
 @media print{.topbar,.tabs,.demo-banner{display:none!important}body{background:#fff}.card{box-shadow:none;border:none}}
+
+/* ---------- Wave 9: empty states, skeletons, getting started,
+   demo panel, menu cycles, feedback, large text ---------- */
+.empty-state{border:1.5px dashed var(--line-strong);border-radius:var(--radius);background:var(--brand-soft);padding:1.6rem 1.2rem;text-align:center;margin:.8rem 0}
+.empty-state .es-mark{font-size:2.4rem;line-height:1}
+.empty-state .es-title{font-family:var(--font-display);font-size:1.3rem;font-weight:700;color:var(--brand);margin:.5rem 0 .3rem}
+.empty-state .es-body{color:var(--ink-soft);max-width:560px;margin:0 auto .6rem}
+.skeleton-wrap{display:grid;gap:.6rem;margin:.6rem 0}
+.skeleton-row{display:flex;gap:.8rem;align-items:center;background:#fff;border:1px solid var(--line);border-radius:var(--radius-sm);padding:.8rem}
+.skeleton-row .sk{display:block;border-radius:8px;background:linear-gradient(100deg,#e7e2d2 40%,#f4efe0 50%,#e7e2d2 60%);background-size:200% 100%;animation:sk-shimmer 1.4s ease-in-out infinite}
+.sk-block{width:46px;height:46px;flex:none}
+.sk-line{height:16px;flex:1}
+@keyframes sk-shimmer{0%{background-position:120% 0}100%{background-position:-80% 0}}
+.gs-step{display:flex;gap:.8rem;align-items:flex-start;border:1px solid var(--line);border-radius:var(--radius-sm);padding:.7rem .8rem;margin:.45rem 0;background:#fff}
+.gs-step .gs-mark{width:30px;height:30px;flex:none;border-radius:50%;border:2px solid var(--line-strong);display:flex;align-items:center;justify-content:center;color:#fff}
+.gs-step .gs-mark .ic{width:17px;height:17px}
+.gs-step.done .gs-mark{background:var(--brand-2);border-color:var(--brand-2)}
+.gs-step .gs-main{flex:1}
+.gs-step .gs-label{font-weight:700}
+.demo-panel{display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap;border:1.5px solid var(--accent);background:var(--accent-soft);border-radius:var(--radius);padding:1rem 1.1rem;margin-top:1.1rem}
+.demo-panel .dp-main{flex:1;min-width:260px}
+.demo-panel .dp-title{font-family:var(--font-display);font-size:1.2rem;font-weight:700}
+.cycle-day{border:1px solid var(--line);border-radius:var(--radius);padding:.8rem .9rem;margin:.7rem 0;background:#fff}
+.cy-day-head{font-family:var(--font-display);font-weight:700;font-size:1.08rem;color:var(--brand);margin-bottom:.4rem}
+.cy-slot{display:flex;gap:.7rem;align-items:flex-start;margin:.45rem 0}
+.cy-slot .cy-period{width:86px;flex:none;font-weight:700;text-transform:capitalize;padding-top:.6rem}
+.cy-slot select{flex:1;margin-top:0}
+.fb-row{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap;margin-top:.55rem}
+.fb-row .fb-q{font-weight:600}
+.fb-face{font-size:1.5rem;background:#fff;border:1px solid var(--line);border-radius:999px;width:48px;height:48px;cursor:pointer;line-height:1;transition:transform .12s ease,border-color .15s ease}
+.fb-face:hover{border-color:var(--brand-3);transform:translateY(-1px)}
+.fb-face.big{width:64px;height:64px;font-size:2rem}
+.fb-comment{flex:1;min-width:170px;margin-top:0}
+.fb-done{margin-top:.55rem;color:var(--brand);font-weight:600}
+.fb-card{border:1.5px solid var(--brand-3);background:var(--brand-soft);border-radius:var(--radius);padding:1rem 1.1rem;margin-top:1rem}
+.fb-faces{display:flex;gap:.6rem;margin:.5rem 0}
+.board-text-btn{position:fixed;right:1rem;bottom:1rem;z-index:6}
+/* Large-text mode: resident-facing surfaces only (kiosk / in-room
+   self-ordering in the app, and the dining-room board). Staff
+   workflows keep the standard size. */
+body.large-text #view-self{font-size:1.35rem}
+body.large-text #view-self .btn{min-height:64px;font-size:1.12em}
+body.large-text #view-self input,body.large-text #view-self select{font-size:1.1em;padding:1rem}
+body.large-text #view-self .menu-item{font-size:1.08em;min-height:96px}
+body.large-text #view-self .fb-face{width:76px;height:76px;font-size:2.4rem}
+body.large-text.board{font-size:1.3rem}
+body.large-text.board .board-item .b-name{font-size:1.45em}
+body.large-text.board .board-period h2{font-size:1.5em}
+body.large-text.board .board-hero-text h1{font-size:2.6rem}
