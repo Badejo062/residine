@@ -1710,3 +1710,81 @@ describe('Wave 11 store-call budgets', () => {
     assert.ok(freshStore.counts.total <= 5, `fresh-store login used ${freshStore.counts.total} store calls (budget 5)`);
   });
 });
+
+// ---------- Wave 12: frontend storage resilience (source-level) ----------
+// The live front page rendered in full with every button dead in
+// browsers that refuse localStorage: app.js read it in the state
+// literal — a top-level statement — the read threw, and the script
+// stopped before any handler attached. This suite has no DOM harness
+// for the frontend, so the checks are source-level by design: they
+// pin the three properties the hotfix depends on.
+describe('Wave 12 frontend resilience (source-level)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  const boardSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'board.js'), 'utf8');
+  const START = '// [safe-storage:start]';
+  const END = '// [safe-storage:end]';
+  function blockBounds(src) {
+    const a = src.indexOf(START);
+    const b = src.indexOf(END);
+    assert.ok(a !== -1 && b > a, 'safe-storage helper block is present and marked');
+    return [a, b + END.length];
+  }
+  function helperBlock(src) { const [a, b] = blockBounds(src); return src.slice(a, b); }
+  function outsideHelper(src) { const [a, b] = blockBounds(src); return src.slice(0, a) + src.slice(b); }
+  function loadHelper(src, storageStub) {
+    const ctx = vm.createContext({ localStorage: storageStub });
+    vm.runInContext(`${helperBlock(src)}\n;globalThis.__store = { storeGet, storeSet };`, ctx);
+    return ctx.__store;
+  }
+
+  test('no bare localStorage access outside the safe-storage helper (app.js, board.js)', () => {
+    for (const [name, src] of [['app.js', appSrc], ['board.js', boardSrc]]) {
+      assert.ok(!/localStorage\s*\./.test(outsideHelper(src)), `${name} touches localStorage outside the helper`);
+      assert.ok(src.includes("storeGet('rd-large-text')"), `${name} reads the text-size preference via storeGet`);
+    }
+    assert.ok(appSrc.includes("storeGet('rd-lang')"), 'app.js reads the language preference via storeGet');
+    assert.ok(appSrc.includes("storeSet('rd-lang'"), 'app.js writes the language preference via storeSet');
+    assert.ok(boardSrc.includes("storeSet('rd-large-text'"), 'board.js writes the text-size preference via storeSet');
+  });
+
+  test('sign-in handler registers before the boot sequence is invoked', () => {
+    const loginAt = appSrc.indexOf("$('login-btn').addEventListener");
+    const bootAt = appSrc.lastIndexOf('boot();');
+    assert.ok(loginAt !== -1, 'login handler registration is present');
+    assert.ok(bootAt !== -1, 'boot invocation is present');
+    assert.ok(loginAt < bootAt, 'the login handler must attach before boot() runs');
+  });
+
+  test('storage helper falls back to session memory when localStorage throws', () => {
+    const throwing = {
+      getItem() { throw new Error('storage denied'); },
+      setItem() { throw new Error('storage denied'); },
+    };
+    for (const src of [appSrc, boardSrc]) {
+      const { storeGet, storeSet } = loadHelper(src, throwing);
+      assert.equal(storeGet('rd-lang'), null, 'missing key falls back to the default');
+      assert.equal(storeGet('rd-lang', 'en'), 'en', 'missing key returns the caller fallback');
+      storeSet('rd-lang', 'es');
+      assert.equal(storeGet('rd-lang'), 'es', 'a refused write is still readable for the session');
+      storeSet('rd-large-text', '1');
+      assert.equal(storeGet('rd-large-text'), '1');
+    }
+  });
+
+  test('storage helper uses healthy localStorage exactly as before', () => {
+    const backing = new Map();
+    const healthy = {
+      getItem: (k) => (backing.has(k) ? backing.get(k) : null),
+      setItem: (k, v) => backing.set(k, String(v)),
+    };
+    const { storeGet, storeSet } = loadHelper(appSrc, healthy);
+    storeSet('rd-lang', 'es');
+    assert.equal(backing.get('rd-lang'), 'es', 'writes reach the real store under the same key');
+    backing.set('rd-large-text', '1');
+    assert.equal(storeGet('rd-large-text'), '1', 'values already in the real store are read back');
+    assert.equal(storeGet('rd-lang'), 'es');
+  });
+});

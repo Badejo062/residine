@@ -3,7 +3,32 @@
    renders and collects. An order counts as Sent only after the API
    confirms it. */
 const $ = (id) => document.getElementById(id);
-const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: localStorage.getItem('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: localStorage.getItem('rd-large-text') === '1', cycleSel: null };
+// [safe-storage:start]
+// Wave 12 hotfix — safe device storage. Some browsers and embedded
+// webviews refuse localStorage outright (blocked cookies or site
+// data, strict in-app browser settings): even reading it throws.
+// This script once read it in the state literal below — its first
+// top-level statement — so on such a browser the whole script died
+// before any event handler attached: the page rendered in full and
+// every button was dead. All storage access now goes through
+// storeGet / storeSet; when the real store throws, an in-memory map
+// holds the preference for the session instead. Keys and values are
+// unchanged ('rd-lang', 'rd-large-text'), so behavior on a healthy
+// browser is identical.
+const memoryStore = new Map();
+function storeGet(key, fallback = null) {
+  try {
+    const value = localStorage.getItem(key);
+    if (value !== null && value !== undefined) return value;
+  } catch { /* storage refused — fall through to the session copy */ }
+  return memoryStore.has(key) ? memoryStore.get(key) : fallback;
+}
+function storeSet(key, value) {
+  memoryStore.set(key, String(value));
+  try { localStorage.setItem(key, value); } catch { /* the session copy above carries it */ }
+}
+// [safe-storage:end]
+const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: storeGet('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: storeGet('rd-large-text') === '1', cycleSel: null };
 const money = (cents) => `$${((cents || 0) / 100).toFixed(2)}`;
 
 // B-08: Spanish toggle for staff screens. Static screen chrome is
@@ -90,7 +115,7 @@ function feat(id) {
 function applyFeatures() {
   const voiceBtn = $('voice-btn'); if (voiceBtn) voiceBtn.style.display = feat('voice_ordering') ? '' : 'none';
   const langBtn = $('lang-toggle'); if (langBtn) langBtn.style.display = feat('spanish_toggle') ? '' : 'none';
-  if (!feat('spanish_toggle') && state.lang !== 'en') { state.lang = 'en'; localStorage.setItem('rd-lang', 'en'); applyLang(); }
+  if (!feat('spanish_toggle') && state.lang !== 'en') { state.lang = 'en'; storeSet('rd-lang', 'en'); applyLang(); }
   const stationLabel = $('kds-station-label'); if (stationLabel) stationLabel.style.display = feat('station_routing') ? '' : 'none';
   const typeSel = $('order-type');
   if (typeSel) { const opt = typeSel.querySelector('option[value="in_room"]'); if (opt) opt.hidden = !feat('in_room_delivery'); if (!feat('in_room_delivery')) typeSel.value = 'dine_in'; }
@@ -330,12 +355,12 @@ document.querySelectorAll('#view-manager .tab').forEach((t) => t.addEventListene
 }));
 $('lang-toggle').addEventListener('click', () => {
   state.lang = state.lang === 'en' ? 'es' : 'en';
-  localStorage.setItem('rd-lang', state.lang);
+  storeSet('rd-lang', state.lang);
   applyLang();
 });
 $('text-toggle').addEventListener('click', () => {
   state.largeText = !state.largeText;
-  localStorage.setItem('rd-large-text', state.largeText ? '1' : '0');
+  storeSet('rd-large-text', state.largeText ? '1' : '0');
   applyLargeText();
 });
 
@@ -1616,6 +1641,12 @@ $('self-send').addEventListener('click', async () => {
   } finally { setBusy(btn, false); }
 });
 
-applyLang();
-applyLargeText();
-boot();
+// Wave 12 hotfix: these three run last, after every handler —
+// sign-in, setup, and password reset included — has attached above.
+// Each is guarded on its own, so a failure in one (a preference the
+// browser refused, a translation hiccup) can never stop the others
+// or leave a rendered page with dead buttons: the failure this
+// hotfix closes.
+try { applyLang(); } catch { /* screen chrome stays in the default language */ }
+try { applyLargeText(); } catch { /* the stored preference applies on the next load */ }
+try { boot(); } catch { /* the handlers above are attached; sign-in still works */ }

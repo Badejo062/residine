@@ -11,6 +11,25 @@
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Original illustrations generated for ResiDine and bundled locally.
 const PERIOD_IMG = { breakfast: '/img/period-breakfast.webp', lunch: '/img/period-lunch.webp', dinner: '/img/period-dinner.webp' };
+// [safe-storage:start]
+// Wave 12 hotfix — safe device storage (the same helper as the main
+// app): some browsers and webviews refuse localStorage outright, and
+// a bare read here would kill the board the way it killed the
+// sign-in page. When the real store throws, an in-memory map holds
+// the preference for the session. Keys and values are unchanged.
+const memoryStore = new Map();
+function storeGet(key, fallback = null) {
+  try {
+    const value = localStorage.getItem(key);
+    if (value !== null && value !== undefined) return value;
+  } catch { /* storage refused — fall through to the session copy */ }
+  return memoryStore.has(key) ? memoryStore.get(key) : fallback;
+}
+function storeSet(key, value) {
+  memoryStore.set(key, String(value));
+  try { localStorage.setItem(key, value); } catch { /* the session copy above carries it */ }
+}
+// [safe-storage:end]
 let shownPeriod = null;
 
 function currentPeriod(now = new Date()) {
@@ -65,15 +84,15 @@ async function loadBoard() {
 // per-device preference (localStorage 'rd-large-text'). A display
 // preference only — it changes nothing about the menu data.
 function applyBoardText() {
-  const large = localStorage.getItem('rd-large-text') === '1';
+  const large = storeGet('rd-large-text') === '1';
   document.body.classList.toggle('large-text', large);
   const btn = document.getElementById('board-text-toggle');
   if (btn) btn.textContent = large ? 'A− Regular text' : 'A+ Large text';
 }
 const boardTextBtn = document.getElementById('board-text-toggle');
 if (boardTextBtn) boardTextBtn.addEventListener('click', () => {
-  const large = localStorage.getItem('rd-large-text') === '1';
-  localStorage.setItem('rd-large-text', large ? '0' : '1');
+  const large = storeGet('rd-large-text') === '1';
+  storeSet('rd-large-text', large ? '0' : '1');
   applyBoardText();
 });
 applyBoardText();
