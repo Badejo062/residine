@@ -1565,3 +1565,148 @@ describe('password reset by email code (wave 10)', () => {
     await loginX('ben', 'long-enough-1');
   });
 });
+
+// ---------- Wave 11: store-call budgets ----------
+// Performance is a contract, not a hope. Each hot route has a budget
+// of store calls (against Supabase, every call is a network round
+// trip), measured with the instrument in tests/measure-store-calls.js
+// and locked in here. Baselines before Wave 11, same scenario:
+// login 6, /me 2, order send 32, floor view 29, dashboard 10.
+// If a change pushes a route over budget, this suite fails on purpose.
+describe('Wave 11 store-call budgets', () => {
+  function countingStore(inner) {
+    const counts = { total: 0 };
+    const wrap = (name) => async (...args) => { counts.total += 1; return inner[name](...args); };
+    return {
+      counts,
+      reset() { counts.total = 0; },
+      kind: inner.kind,
+      _data: inner._data,
+      list: wrap('list'), getById: wrap('getById'), findOne: wrap('findOne'),
+      insert: wrap('insert'), update: wrap('update'), remove: wrap('remove'),
+      searchResidents: wrap('searchResidents'),
+    };
+  }
+  const store = countingStore(createMemoryStore(buildSeed()));
+  const perfApp = createApp(store);
+  const pcall = (method, path, { cookie, body } = {}) =>
+    perfApp.handle({ method, url: `http://x/api${path}`, headers: cookie ? { cookie } : {}, body: body || {} });
+  let avaCookie; let mgrCookie; let party2;
+  const sendBody = (party) => ({
+    party_id: party.id,
+    items: [
+      { seat_id: party.seats[0].id, menu_item_id: 'mi-garden-salad', quantity: 1 },
+      { seat_id: party.seats[1].id, menu_item_id: 'mi-lemonade', quantity: 1 },
+    ],
+  });
+  async function makeParty() {
+    const res = await pcall('POST', '/parties', {
+      cookie: avaCookie,
+      body: {
+        table_id: 'tbl-2', meal_period: 'lunch',
+        seats: [{ seat_number: 1, resident_id: 'res-ruth' }, { seat_number: 2, guest_label: 'Guest' }],
+      },
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return res.body;
+  }
+
+  before(async () => {
+    const loginRes = await pcall('POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } });
+    assert.equal(loginRes.status, 200);
+    avaCookie = loginRes.headers['Set-Cookie'].split(';')[0];
+    const mgrRes = await pcall('POST', '/login', { body: { login_name: 'manager', password: 'demo-manager' } });
+    assert.equal(mgrRes.status, 200);
+    mgrCookie = mgrRes.headers['Set-Cookie'].split(';')[0];
+    const party1 = await makeParty();
+    const first = await pcall('POST', '/orders', { cookie: avaCookie, body: sendBody(party1) });
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    party2 = await makeParty();
+  });
+
+  test('POST /login (success) stays within budget', async () => {
+    store.reset();
+    const res = await pcall('POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } });
+    assert.equal(res.status, 200);
+    assert.ok(store.counts.total <= 6, `login used ${store.counts.total} store calls (budget 6)`);
+  });
+
+  test('GET /me is account-only (session + staff, nothing else)', async () => {
+    store.reset();
+    const res = await pcall('GET', '/me', { cookie: avaCookie });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.login_name, undefined);
+    assert.equal(res.body.full_name, 'Ava (Demo Server)');
+    assert.ok(store.counts.total <= 2, `/me used ${store.counts.total} store calls (budget 2)`);
+  });
+
+  test('POST /orders (full send) stays within budget', async () => {
+    store.reset();
+    const res = await pcall('POST', '/orders', { cookie: avaCookie, body: sendBody(party2) });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.status, 'sent');
+    assert.ok(store.counts.total <= 23, `send used ${store.counts.total} store calls (budget 23, was 32)`);
+  });
+
+  test('GET /orders?scope=floor is batched, not one bundle per order', async () => {
+    store.reset();
+    const res = await pcall('GET', '/orders?scope=floor', { cookie: avaCookie });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.length, 2);
+    const row = res.body[0];
+    assert.equal(row.table_label, 'Table 2');
+    assert.equal(row.venue, 'dining_room');
+    assert.equal(row.server_name, 'Ava (Demo Server)');
+    assert.equal(row.meal_period, 'lunch');
+    assert.equal(row.seats, 2);
+    assert.equal(row.items_count, 2);
+    assert.ok(store.counts.total <= 7, `floor used ${store.counts.total} store calls (budget 7, was 29)`);
+  });
+
+  test('GET /reports/dashboard stays within budget', async () => {
+    store.reset();
+    const res = await pcall('GET', '/reports/dashboard', { cookie: mgrCookie });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.total_orders, 2);
+    assert.ok(store.counts.total <= 8, `dashboard used ${store.counts.total} store calls (budget 8, was 10)`);
+  });
+
+  test('a settings change is visible in the PATCH response itself and the next request', async () => {
+    // The Wave 7 contract under memoization: per-request caching must
+    // never serve the value a write just replaced — not later in the
+    // same request, and not in the next one.
+    const patched = await pcall('PATCH', '/settings', { cookie: mgrCookie, body: { login_attempts: 3 } });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.body.login_attempts, 3);
+    const after = await pcall('GET', '/settings', { cookie: mgrCookie });
+    assert.equal(after.body.login_attempts, 3);
+    const restored = await pcall('PATCH', '/settings', { cookie: mgrCookie, body: { login_attempts: 5 } });
+    assert.equal(restored.body.login_attempts, 5);
+  });
+
+  test('no caching across requests: a direct store change is seen by the next request', async () => {
+    // The memoization is per-request or it is a bug: change the data
+    // behind the app's back and the very next request must see it.
+    const row = store._data.facility_settings.find((r) => r.id === 'facility');
+    row.login_attempts = 9;
+    const res = await pcall('GET', '/settings', { cookie: mgrCookie });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.login_attempts, 9);
+    row.login_attempts = 5;
+  });
+
+  test('POST /login on a fresh store (no demo manifest) stays within budget', async () => {
+    const freshStore = countingStore(createMemoryStore());
+    const freshApp = createApp(freshStore);
+    const fcall = (method, path, { body } = {}) =>
+      freshApp.handle({ method, url: `http://x/api${path}`, headers: {}, body: body || {} });
+    const setup = await fcall('POST', '/setup', {
+      body: { full_name: 'Mgr', login_name: 'mgr', email: 'mgr@example.invalid', password: 'long-enough' },
+    });
+    assert.equal(setup.status, 201);
+    freshStore.reset();
+    const res = await fcall('POST', '/login', { body: { login_name: 'mgr', password: 'long-enough' } });
+    assert.equal(res.status, 200);
+    assert.ok(freshStore.counts.total <= 5, `fresh-store login used ${freshStore.counts.total} store calls (budget 5)`);
+  });
+});

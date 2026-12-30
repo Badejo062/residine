@@ -47,6 +47,21 @@ async function api(path, options = {}) {
   if (!res.ok) { const err = new Error(data.error || `Request failed (${res.status})`); err.status = res.status; err.data = data; throw err; }
   return data;
 }
+// Wave 11: in-flight affordance for the buttons whose request gates a
+// whole screen (sign-in, Send). A slow response must never look like
+// a dead tap: the button disables and says what it is doing until the
+// request settles, then its original label is restored either way.
+function setBusy(btn, busy, busyLabel) {
+  if (!btn) return;
+  if (busy) {
+    if (btn.dataset.label === undefined) btn.dataset.label = btn.textContent;
+    btn.disabled = true;
+    if (busyLabel) btn.textContent = busyLabel;
+  } else {
+    btn.disabled = false;
+    if (btn.dataset.label !== undefined) { btn.textContent = btn.dataset.label; delete btn.dataset.label; }
+  }
+}
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 // Wave 7: inline SVG icon set for the main actions (stroke icons, no
@@ -159,14 +174,19 @@ function residentCard(r, actionsHtml) {
 
 // ---------------- Boot / auth ----------------
 async function boot() {
-  try {
-    state.settings = await api('/settings');
+  // Wave 11: settings and session are independent — fetch them in
+  // parallel instead of one after the other, and let each land when
+  // it lands. Outcomes are unchanged: settings failure is retried
+  // after login; a missing session shows the sign-in screen.
+  const [settingsRes, meRes] = await Promise.allSettled([api('/settings'), api('/me')]);
+  if (settingsRes.status === 'fulfilled') {
+    state.settings = settingsRes.value;
     if (state.settings.demo_data) $('demo-banner').hidden = false;
-  } catch { /* settings load again after login */ }
-  try {
-    state.me = await api('/me');
+  }
+  if (meRes.status === 'fulfilled') {
+    state.me = meRes.value;
     showApp();
-  } catch { showLogin(); checkSetup(); }
+  } else { showLogin(); checkSetup(); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 function showLogin() {
@@ -186,13 +206,22 @@ function showApp() {
   if (state.me.role === 'manager') loadManagerHome();
 }
 $('login-btn').addEventListener('click', async () => {
+  const btn = $('login-btn');
   $('login-error').textContent = '';
+  setBusy(btn, true, state.lang === 'es' ? 'Iniciando sesión…' : 'Signing in…');
   try {
     state.me = await api('/login', { method: 'POST', body: { login_name: $('login-name').value.trim(), password: $('login-pass').value } });
-    state.settings = await api('/settings');
-    if (state.settings.demo_data) $('demo-banner').hidden = false;
+    // Wave 11: the first screens do not wait for settings. Show the
+    // app as soon as sign-in lands; settings (demo banner, feature
+    // switches) fetch alongside and apply when they arrive.
     showApp();
+    api('/settings').then((s) => {
+      state.settings = s;
+      if (s.demo_data) $('demo-banner').hidden = false;
+      applyFeatures();
+    }).catch(() => { /* feature defaults stay on; settings retry on next load */ });
   } catch (e) { $('login-error').textContent = e.message; }
+  finally { setBusy(btn, false); }
 });
 $('signout').addEventListener('click', async () => { await api('/logout', { method: 'POST' }); location.reload(); });
 
@@ -312,16 +341,19 @@ $('text-toggle').addEventListener('click', () => {
 
 // ---------------- Server: home ----------------
 async function loadServerHome() {
-  try {
-    const load = await api('/kitchen/load');
+  // Wave 11: the kitchen-load line and my-orders list are independent
+  // — fetch them in parallel and render each as soon as its own data
+  // lands, instead of chaining them one after another.
+  const loadP = api('/kitchen/load').then((load) => {
     $('load-box').textContent = `Open tickets: ${load.open_tickets} (sent ${load.by_status.sent}, preparing ${load.by_status.preparing}, ready ${load.by_status.ready})` +
       (load.avg_prep_minutes_today != null ? ` · Average prep today: ${load.avg_prep_minutes_today} min` : ' · No completed tickets yet today.');
-  } catch { $('load-box').textContent = 'Kitchen load unavailable.'; }
+  }).catch(() => { $('load-box').textContent = 'Kitchen load unavailable.'; });
   const orders = await api('/orders?scope=mine').catch(() => []);
   state.myOrders = orders;
   $('my-orders').innerHTML = orders.length ? orders.slice().reverse().map(orderCard).join('') : ResiView.emptyState('🧾', 'No orders yet today', 'Tap a free table on the floor above — or start from the New table tab — and the orders you send will appear here with their live status.', '');
   bindOrderCardActions($('my-orders'));
   loadFloor();
+  await loadP;
 }
 function bindOrderCardActions(root) {
   if (!root) return;
@@ -683,8 +715,12 @@ async function sendOrder(override) {
   return api('/orders', { method: 'POST', body: payload });
 }
 $('order-send').addEventListener('click', async () => {
+  const btn = $('order-send');
   $('order-error').textContent = '';
   if (!state.cart.length) { $('order-error').textContent = 'Add at least one item before sending.'; return; }
+  // Wave 11: the button shows the send is in flight until the server
+  // confirms — an order still counts only on that confirmation.
+  setBusy(btn, true, state.lang === 'es' ? 'Enviando…' : 'Sending…');
   try {
     await sendOrder(null);
     alert('Order sent to the kitchen.');
@@ -697,10 +733,12 @@ $('order-send').addEventListener('click', async () => {
       $('override-detail').innerHTML = e.data.blocked.map((b) => `<p><strong>Seat ${b.seat_number} — ${esc(b.item_name)}</strong><br>${b.conflicts.map((c) => esc(c.detail)).join('<br>')}</p>`).join('');
       $('override-modal').hidden = false;
     } else { $('order-error').textContent = e.message; }
-  }
+  } finally { setBusy(btn, false); }
 });
 $('override-cancel').addEventListener('click', () => { $('override-modal').hidden = true; });
 $('override-confirm').addEventListener('click', async () => {
+  const btn = $('override-confirm');
+  setBusy(btn, true, 'Sending…');
   try {
     await sendOrder({ login_name: $('override-login').value.trim(), password: $('override-pass').value });
     $('override-modal').hidden = true;
@@ -709,20 +747,24 @@ $('override-confirm').addEventListener('click', async () => {
     $('order-card').hidden = true; renderSeats();
     document.querySelector('[data-tab="home"]').click(); loadServerHome();
   } catch (e) { alert(e.message); }
+  finally { setBusy(btn, false); }
 });
 
 // ---------------- Kitchen ----------------
 async function loadKitchen() {
   if ($('view-kitchen').hidden) return;
   if (!$('kds-tickets').innerHTML) $('kds-tickets').innerHTML = skeletonRows(3);
-  try {
-    const load = await api('/kitchen/load');
+  // Wave 11: the load line, the tickets, and the 86 board are
+  // independent — start all three fetches now and render each as
+  // its own data lands, instead of chaining them in sequence.
+  const loadP = api('/kitchen/load').then((load) => {
     $('kds-load').textContent = `Open tickets: ${load.open_tickets} (sent ${load.by_status.sent}, preparing ${load.by_status.preparing}, ready ${load.by_status.ready})` +
       (load.avg_prep_minutes_today != null ? ` · Average prep today: ${load.avg_prep_minutes_today} min` : '');
-  } catch { $('kds-load').textContent = 'Load unavailable.'; }
+  }).catch(() => { $('kds-load').textContent = 'Load unavailable.'; });
   const params = new URLSearchParams({ scope: 'kitchen' });
   if ($('kds-station').value) params.set('station', $('kds-station').value);
   if ($('kds-venue').value) params.set('venue', $('kds-venue').value);
+  const menuP = api('/menu').catch(() => []);
   const tickets = await api(`/orders?${params.toString()}`).catch(() => []);
   state.kdsTickets = tickets;
   // Wave 8: dark control-room tickets with oversized age, grouped into
@@ -769,13 +811,14 @@ async function loadKitchen() {
     catch (e) { alert(e.message); }
   }));
   document.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => printTicket(b.dataset.print)));
-  const menu = await api('/menu').catch(() => []);
+  const menu = await menuP;
   $('kds-86').innerHTML = menu.map((i) => `<button class="btn small kds-86btn ${i.is_86d ? 'danger' : ''}" data-86="${i.id}:${i.is_86d ? '0' : '1'}">${esc(i.name)} (${esc(i.meal_period)})${i.is_86d ? ' — 86’d' : ''}</button>`).join(' ');
   document.querySelectorAll('[data-86]').forEach((b) => b.addEventListener('click', async () => {
     const [id, val] = b.dataset['86'].split(':');
     await api(`/menu/${id}`, { method: 'PATCH', body: { is_86d: val === '1' } }).catch((e) => alert(e.message));
     loadKitchen();
   }));
+  await loadP;
 }
 setInterval(() => { if (state.me && !$('view-kitchen').hidden) loadKitchen(); }, 15000);
 $('kds-station').addEventListener('change', loadKitchen);
@@ -1554,8 +1597,10 @@ function renderSelfReview() {
   document.querySelectorAll('[data-self-del]').forEach((b) => b.addEventListener('click', () => { state.selfCart.splice(Number(b.dataset.selfDel), 1); renderSelfReview(); }));
 }
 $('self-send').addEventListener('click', async () => {
+  const btn = $('self-send');
   $('self-error').textContent = ''; $('self-msg').textContent = '';
   if (!state.selfCart.length) { $('self-error').textContent = 'Add at least one dish first.'; return; }
+  setBusy(btn, true, 'Sending…');
   try {
     await api('/self-orders', { method: 'POST', body: { resident_id: state.selfResident.id, meal_period: $('self-period').value, mode: $('self-mode').value, items: state.selfCart.map((c) => ({ menu_item_id: c.menu_item_id, quantity: c.quantity })) } });
     state.selfCart = [];
@@ -1568,7 +1613,7 @@ $('self-send').addEventListener('click', async () => {
     // No override exists on this channel by design: the resident is told
     // in plain words and a staff member helps (server-side hard stop).
     $('self-error').textContent = e.message;
-  }
+  } finally { setBusy(btn, false); }
 });
 
 applyLang();
