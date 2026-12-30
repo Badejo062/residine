@@ -320,7 +320,7 @@ describe('first-run setup', () => {
   });
 
   test('setup creates the first manager, state flips true, second setup is refused', async () => {
-    const created = await fcall('POST', '/setup', { body: { full_name: 'First Manager', login_name: 'Boss', password: 's3cret-pw' } });
+    const created = await fcall('POST', '/setup', { body: { full_name: 'First Manager', login_name: 'Boss', email: 'boss@example.invalid', password: 's3cret-pw' } });
     assert.equal(created.status, 201);
     assert.equal(created.body.role, 'manager');
 
@@ -1309,7 +1309,7 @@ describe('api wave 9: demo data load and purge (fresh store)', () => {
       assert.equal(res.status, 200, `login ${login_name}: ${JSON.stringify(res.body)}`);
       return res.headers['Set-Cookie'].split(';')[0];
     };
-    const setup = await call3('POST', '/setup', { body: { full_name: 'Owner One', login_name: 'owner', password: 'owner-pass' } });
+    const setup = await call3('POST', '/setup', { body: { full_name: 'Owner One', login_name: 'owner', email: 'owner@example.invalid', password: 'owner-pass' } });
     assert.equal(setup.status, 201, JSON.stringify(setup.body));
     const owner = await login3('owner', 'owner-pass');
     // One real resident of the facility's own.
@@ -1356,5 +1356,212 @@ describe('api wave 9: demo data load and purge (fresh store)', () => {
     const auditRows = await call3('GET', '/audit', { cookie: owner });
     assert.ok(auditRows.body.some((a) => a.action === 'demo_data_load'));
     assert.ok(auditRows.body.some((a) => a.action === 'demo_data_remove'));
+  });
+});
+
+// ---------- Wave 10: forgot password by emailed one-time code ----------
+describe('password reset by email code (wave 10)', () => {
+  // Each test gets its own app + store with a fake mailer whose outbox
+  // captures the code, so the flow runs end to end without real email.
+  function harness() {
+    const store = createMemoryStore(buildSeed());
+    const outbox = [];
+    const mailer = {
+      configured: true,
+      async sendPasswordReset(msg) { outbox.push(msg); return { sent: true }; },
+    };
+    const appX = createApp(store, { mailer });
+    const callX = (method, path, { cookie, body } = {}) =>
+      appX.handle({ method, url: `http://x/api${path}`, headers: cookie ? { cookie } : {}, body: body || {} });
+    const loginX = async (login_name, password) => {
+      const res = await callX('POST', '/login', { body: { login_name, password } });
+      assert.equal(res.status, 200, `login ${login_name}: ${JSON.stringify(res.body)}`);
+      return res.headers['Set-Cookie'].split(';')[0];
+    };
+    return { store, outbox, callX, loginX };
+  }
+
+  test('happy path: code from the outbox resets the password, kills the old session', async () => {
+    const { store, outbox, callX, loginX } = harness();
+    const oldCookie = await loginX('ava', 'demo-server');
+    const req = await callX('POST', '/password-reset/request', { body: { login_name: 'ava' } });
+    assert.equal(req.status, 200);
+    assert.equal(req.body.message, 'If an account matches, a code has been sent.');
+    assert.equal(outbox.length, 1);
+    assert.equal(outbox[0].to, 'ava@example.invalid');
+    assert.match(outbox[0].code, /^\d{6}$/);
+    // Only the hash is stored — the code itself is nowhere in the row.
+    const rows = store._data.password_resets;
+    assert.equal(rows.length, 1);
+    assert.ok(!JSON.stringify(rows[0]).includes(outbox[0].code) || rows[0].code_hash.length === 64);
+    assert.equal(rows[0].delivery_status, 'sent');
+    const conf = await callX('POST', '/password-reset/confirm', {
+      body: { login_name: 'ava', code: outbox[0].code, new_password: 'brand-new-pass' },
+    });
+    assert.equal(conf.status, 200, JSON.stringify(conf.body));
+    // Old password dead, new password works, prior session revoked.
+    assert.equal((await callX('POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } })).status, 401);
+    await loginX('ava', 'brand-new-pass');
+    assert.equal((await callX('GET', '/me', { cookie: oldCookie })).status, 401);
+    // Audit trail: the reset is logged with the email-otp channel.
+    const mgr = await loginX('manager', 'demo-manager');
+    const auditRows = await callX('GET', '/audit', { cookie: mgr });
+    assert.ok(auditRows.body.some((a) => a.action === 'password_reset' && String(a.detail).includes('email-otp')));
+  });
+
+  test('unknown login name: generic 200, no reset row, no mail', async () => {
+    const { store, outbox, callX } = harness();
+    const req = await callX('POST', '/password-reset/request', { body: { login_name: 'nobody' } });
+    assert.equal(req.status, 200);
+    assert.equal(req.body.message, 'If an account matches, a code has been sent.');
+    assert.equal(outbox.length, 0);
+    assert.equal(store._data.password_resets.length, 0);
+  });
+
+  test('account without an email: generic 200, no reset row, no mail', async () => {
+    const { store, outbox, callX, loginX } = harness();
+    const mgr = await loginX('manager', 'demo-manager');
+    const created = await callX('POST', '/staff', {
+      cookie: mgr,
+      body: { full_name: 'No Email', login_name: 'noemail', password: 'some-pass-1', role: 'server' },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.email, null);
+    const req = await callX('POST', '/password-reset/request', { body: { login_name: 'noemail' } });
+    assert.equal(req.status, 200);
+    assert.equal(outbox.length, 0);
+    assert.equal(store._data.password_resets.length, 0);
+  });
+
+  test('expired code is refused with the generic error', async () => {
+    const { store, outbox, callX } = harness();
+    await callX('POST', '/password-reset/request', { body: { login_name: 'ben' } });
+    store._data.password_resets[0].expires_at = new Date(Date.now() - 1000).toISOString();
+    const conf = await callX('POST', '/password-reset/confirm', {
+      body: { login_name: 'ben', code: outbox[0].code, new_password: 'another-pass-1' },
+    });
+    assert.equal(conf.status, 400);
+    assert.match(conf.body.error, /not valid/);
+    assert.equal((await callX('POST', '/login', { body: { login_name: 'ben', password: 'demo-server' } })).status, 200);
+  });
+
+  test('five wrong codes burn the code; the right code then fails too', async () => {
+    const { outbox, callX } = harness();
+    await callX('POST', '/password-reset/request', { body: { login_name: 'ben' } });
+    const wrong = outbox[0].code === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) {
+      const res = await callX('POST', '/password-reset/confirm', {
+        body: { login_name: 'ben', code: wrong, new_password: 'another-pass-1' },
+      });
+      assert.equal(res.status, 400);
+    }
+    const conf = await callX('POST', '/password-reset/confirm', {
+      body: { login_name: 'ben', code: outbox[0].code, new_password: 'another-pass-1' },
+    });
+    assert.equal(conf.status, 400);
+  });
+
+  test('a second request invalidates the first code', async () => {
+    const { outbox, callX, loginX } = harness();
+    await callX('POST', '/password-reset/request', { body: { login_name: 'ben' } });
+    await callX('POST', '/password-reset/request', { body: { login_name: 'ben' } });
+    assert.equal(outbox.length, 2);
+    const first = await callX('POST', '/password-reset/confirm', {
+      body: { login_name: 'ben', code: outbox[0].code, new_password: 'another-pass-1' },
+    });
+    // If both requests happened to draw the same 6 digits the codes are
+    // identical and the first confirm legitimately succeeds; only assert
+    // invalidation when the codes differ.
+    if (outbox[0].code !== outbox[1].code) assert.equal(first.status, 400);
+    const second = await callX('POST', '/password-reset/confirm', {
+      body: { login_name: 'ben', code: outbox[1].code, new_password: 'another-pass-1' },
+    });
+    assert.equal(second.status, 200);
+    await loginX('ben', 'another-pass-1');
+  });
+
+  test('reset clears an active lockout', async () => {
+    const { outbox, callX, loginX } = harness();
+    for (let i = 0; i < 5; i++) {
+      await callX('POST', '/login', { body: { login_name: 'ben', password: 'wrong-pass' } });
+    }
+    assert.equal((await callX('POST', '/login', { body: { login_name: 'ben', password: 'demo-server' } })).status, 423);
+    await callX('POST', '/password-reset/request', { body: { login_name: 'ben' } });
+    const conf = await callX('POST', '/password-reset/confirm', {
+      body: { login_name: 'ben', code: outbox[0].code, new_password: 'fresh-pass-99' },
+    });
+    assert.equal(conf.status, 200);
+    await loginX('ben', 'fresh-pass-99');
+  });
+
+  test('rate limit: the 4th request in an hour sends nothing', async () => {
+    const { outbox, callX } = harness();
+    for (let i = 0; i < 4; i++) {
+      const res = await callX('POST', '/password-reset/request', { body: { login_name: 'ben' } });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.message, 'If an account matches, a code has been sent.');
+    }
+    assert.equal(outbox.length, 3);
+  });
+
+  test('unconfigured mailer: generic 200, row records not_configured, settings says so', async () => {
+    const store = createMemoryStore(buildSeed());
+    const appX = createApp(store); // no mailer injected
+    const callX = (method, path, { cookie, body } = {}) =>
+      appX.handle({ method, url: `http://x/api${path}`, headers: cookie ? { cookie } : {}, body: body || {} });
+    const req = await callX('POST', '/password-reset/request', { body: { login_name: 'ava' } });
+    assert.equal(req.status, 200);
+    assert.equal(store._data.password_resets.length, 1);
+    assert.equal(store._data.password_resets[0].delivery_status, 'not_configured');
+    const loginRes = await callX('POST', '/login', { body: { login_name: 'manager', password: 'demo-manager' } });
+    const cookie = loginRes.headers['Set-Cookie'].split(';')[0];
+    const s = await callX('GET', '/settings', { cookie });
+    assert.equal(s.body.mail_configured, false);
+  });
+
+  test('manager sets a staff email by PATCH; a server cannot; bad format refused', async () => {
+    const { callX, loginX } = harness();
+    const mgr = await loginX('manager', 'demo-manager');
+    const ava = await loginX('ava', 'demo-server');
+    const patched = await callX('PATCH', '/staff/staff-ben', { cookie: mgr, body: { email: 'Ben.New@Example.com' } });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.body.email, 'ben.new@example.com');
+    const bad = await callX('PATCH', '/staff/staff-ben', { cookie: mgr, body: { email: 'not-an-email' } });
+    assert.equal(bad.status, 400);
+    const byServer = await callX('PATCH', '/staff/staff-ben', { cookie: ava, body: { email: 'x@example.com' } });
+    assert.equal(byServer.status, 403);
+    // /me shows the signed-in account its own email.
+    const me = await callX('GET', '/me', { cookie: ava });
+    assert.equal(me.body.email, 'ava@example.invalid');
+  });
+
+  test('setup requires a valid manager email and an 8+ character password', async () => {
+    const fresh = createApp(createMemoryStore());
+    const fcall = (method, path, { body } = {}) =>
+      fresh.handle({ method, url: `http://x/api${path}`, headers: {}, body: body || {} });
+    const noEmail = await fcall('POST', '/setup', { body: { full_name: 'M', login_name: 'm', password: 'long-enough' } });
+    assert.equal(noEmail.status, 400);
+    const badEmail = await fcall('POST', '/setup', { body: { full_name: 'M', login_name: 'm', email: 'nope', password: 'long-enough' } });
+    assert.equal(badEmail.status, 400);
+    const shortPw = await fcall('POST', '/setup', { body: { full_name: 'M', login_name: 'm', email: 'm@example.invalid', password: 'short' } });
+    assert.equal(shortPw.status, 400);
+    const ok = await fcall('POST', '/setup', { body: { full_name: 'M', login_name: 'm', email: 'm@example.invalid', password: 'long-enough' } });
+    assert.equal(ok.status, 201);
+    assert.equal(ok.body.email, 'm@example.invalid');
+  });
+
+  test('short new password is refused at confirm, code stays usable', async () => {
+    const { outbox, callX, loginX } = harness();
+    await callX('POST', '/password-reset/request', { body: { login_name: 'ben' } });
+    const short = await callX('POST', '/password-reset/confirm', {
+      body: { login_name: 'ben', code: outbox[0].code, new_password: 'short' },
+    });
+    assert.equal(short.status, 400);
+    assert.match(short.body.error, /at least 8/);
+    const ok = await callX('POST', '/password-reset/confirm', {
+      body: { login_name: 'ben', code: outbox[0].code, new_password: 'long-enough-1' },
+    });
+    assert.equal(ok.status, 200);
+    await loginX('ben', 'long-enough-1');
   });
 });

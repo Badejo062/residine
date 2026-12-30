@@ -40,6 +40,8 @@
       <p class="muted">This ResiDine has no staff accounts yet, so there is nobody who can sign in. Create the first manager account below. The manager is the person who creates everyone else's logins — servers, kitchen staff, and other managers — from the manager screens. This first account can only be created once; as soon as it exists, this form goes away for good.</p>
       <label>Your full name <input id="setup-name" autocomplete="name"></label>
       <label>Login name <input id="setup-login" autocomplete="username"></label>
+      <label>Email <input id="setup-email" type="email" autocomplete="email"></label>
+      <p class="muted">Your email is where a password reset code is sent if you ever forget your password.</p>
       <label>Password <input id="setup-pass" type="password" autocomplete="new-password"></label>
       <label>Confirm password <input id="setup-pass2" type="password" autocomplete="new-password"></label>
       <button id="setup-btn" class="btn primary big">Create the first manager account</button>
@@ -53,6 +55,25 @@
     <label>Password <input id="login-pass" type="password" autocomplete="current-password"></label>
     <button id="login-btn" class="btn primary big" data-i18n="signin_btn">Sign in</button>
     <p id="login-error" class="error" role="alert"></p>
+    <p><button id="forgot-btn" class="btn small" type="button">Forgot password?</button></p>
+    </div>
+    <div id="reset-box" hidden>
+    <h1>Reset your password</h1>
+    <div id="reset-step1">
+      <p class="muted">Enter your login name. If your account has an email on file, we will send a 6-digit code to it. The code works for 10 minutes.</p>
+      <label>Login name <input id="reset-login" autocomplete="username"></label>
+      <button id="reset-send-btn" class="btn primary big">Send me a code</button>
+      <p id="reset-note1" class="ok-note" hidden></p>
+    </div>
+    <div id="reset-step2" hidden>
+      <p class="muted">Enter the 6-digit code from the email, then choose a new password (at least 8 characters).</p>
+      <label>6-digit code <input id="reset-code" inputmode="numeric" autocomplete="one-time-code"></label>
+      <label>New password <input id="reset-pass" type="password" autocomplete="new-password"></label>
+      <label>Confirm new password <input id="reset-pass2" type="password" autocomplete="new-password"></label>
+      <button id="reset-confirm-btn" class="btn primary big">Reset password</button>
+      <p id="reset-error" class="error" role="alert"></p>
+    </div>
+    <p><button id="reset-back-btn" class="btn small" type="button">Back to sign in</button></p>
     </div>
     <button id="family-btn" class="btn big">👨‍👩‍👧 <span data-i18n="family_menu">Family menu — view this week's dishes</span></button>
   </section>

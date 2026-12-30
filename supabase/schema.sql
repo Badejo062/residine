@@ -397,3 +397,33 @@ grant all privileges on demo_loads to service_role;
 grant all privileges on menu_cycles to service_role;
 grant all privileges on menu_cycle_slots to service_role;
 grant all privileges on order_feedback to service_role;
+
+-- =====================================================================
+-- Wave 10 additions (additive; safe to run after the Waves 1–9 schema)
+-- =====================================================================
+
+-- Staff email: the address password-reset codes are sent to. Nullable —
+-- accounts created before Wave 10 (or without an email) simply cannot
+-- use the emailed-code reset until a manager adds one.
+alter table staff_accounts add column if not exists email text;
+
+-- Password resets: one row per issued code. Only the SHA-256 hash of
+-- the code is stored, never the code itself. A row is "active" while
+-- used_at is null and expires_at is in the future; attempts counts
+-- wrong confirmations (the code burns at 5). delivery_status records
+-- honestly whether the email actually went out: sent, not_configured
+-- (no SMTP credentials in the environment), or failed.
+create table if not exists password_resets (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references staff_accounts(id),
+  code_hash text not null,
+  expires_at timestamptz not null,
+  attempts int not null default 0,
+  used_at timestamptz,
+  request_ip text,
+  delivery_status text not null default 'sent',
+  created_at timestamptz not null default now()
+);
+create index if not exists password_resets_staff_idx on password_resets(staff_id);
+
+grant all privileges on password_resets to service_role;

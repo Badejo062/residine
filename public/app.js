@@ -216,7 +216,7 @@ $('setup-btn').addEventListener('click', async () => {
     return;
   }
   try {
-    await api('/setup', { method: 'POST', body: { full_name: $('setup-name').value.trim(), login_name: $('setup-login').value.trim(), password: pw } });
+    await api('/setup', { method: 'POST', body: { full_name: $('setup-name').value.trim(), login_name: $('setup-login').value.trim(), email: $('setup-email').value.trim(), password: pw } });
     $('setup-box').hidden = true;
     $('login-box').hidden = false;
     $('login-name').value = $('setup-login').value.trim();
@@ -225,6 +225,57 @@ $('setup-btn').addEventListener('click', async () => {
     note.textContent = 'Your manager account is created. Sign in with the login name and password you just chose.';
     $('login-pass').focus();
   } catch (e) { $('setup-error').textContent = e.message; }
+});
+
+// Forgot password (Wave 10): two steps against the public reset routes.
+// The API always answers the request step generically, so this screen
+// shows the same note whether or not a code was actually sent — it
+// never reveals whether a login name or email exists.
+$('forgot-btn').addEventListener('click', () => {
+  $('login-box').hidden = true;
+  $('reset-box').hidden = false;
+  $('reset-step1').hidden = false;
+  $('reset-step2').hidden = true;
+  $('reset-login').value = $('login-name').value.trim();
+  $('reset-login').focus();
+});
+$('reset-back-btn').addEventListener('click', () => {
+  $('reset-box').hidden = true;
+  $('login-box').hidden = false;
+});
+$('reset-send-btn').addEventListener('click', async () => {
+  try {
+    const res = await api('/password-reset/request', { method: 'POST', body: { login_name: $('reset-login').value.trim() } });
+    const note = $('reset-note1');
+    note.hidden = false;
+    note.textContent = res.message || 'If an account matches, a code has been sent.';
+    $('reset-step1').hidden = true;
+    $('reset-step2').hidden = false;
+    $('reset-error').textContent = '';
+    $('reset-code').focus();
+  } catch (e) {
+    const note = $('reset-note1');
+    note.hidden = false;
+    note.textContent = e.message;
+  }
+});
+$('reset-confirm-btn').addEventListener('click', async () => {
+  $('reset-error').textContent = '';
+  const pw = $('reset-pass').value;
+  if (pw !== $('reset-pass2').value) {
+    $('reset-error').textContent = 'The two passwords do not match. Type the same password in both boxes.';
+    return;
+  }
+  try {
+    const res = await api('/password-reset/confirm', { method: 'POST', body: { login_name: $('reset-login').value.trim(), code: $('reset-code').value.trim(), new_password: pw } });
+    $('reset-box').hidden = true;
+    $('login-box').hidden = false;
+    $('login-name').value = $('reset-login').value.trim();
+    const note = $('login-note');
+    note.hidden = false;
+    note.textContent = res.message || 'Your password has been reset. Sign in with the new password.';
+    $('login-pass').focus();
+  } catch (e) { $('reset-error').textContent = e.message; }
 });
 
 // ---------------- Tabs ----------------
@@ -1056,15 +1107,15 @@ async function loadManagerStaff() {
   const staff = await api('/staff').catch(() => []);
   const shifts = await api('/shifts').catch(() => []);
   $('mtab-staff').innerHTML = `<h2>Staff accounts</h2>` +
-    staff.map((s) => `<div class="result-row"><div><strong>${esc(s.full_name)}</strong> · ${esc(s.login_name)} · ${esc(s.role)} ${s.active ? '' : '· <span class="badge allergy">inactive</span>'}</div><input type="password" placeholder="New password" data-pw-input="${s.id}" autocomplete="new-password"><button class="btn small" data-set-pw="${s.id}">Set password</button><button class="btn small" data-toggle-staff="${s.id}:${s.active ? '0' : '1'}">${s.active ? 'Deactivate' : 'Reactivate'}</button><span class="muted" data-pw-msg="${s.id}"></span></div>`).join('') +
-    `<h3>Create account</h3><div class="row"><input id="ns-name" placeholder="Full name"><input id="ns-login" placeholder="Login name"><input id="ns-pass" type="password" placeholder="Password"><select id="ns-role"><option>server</option><option>kitchen</option><option>manager</option></select></div>
+    staff.map((s) => `<div class="result-row"><div><strong>${esc(s.full_name)}</strong> · ${esc(s.login_name)} · ${esc(s.role)} ${s.active ? '' : '· <span class="badge allergy">inactive</span>'}<br><span class="muted">Reset email: ${s.email ? esc(s.email) : 'none on file — password reset by email is unavailable for this account'}</span></div><input type="password" placeholder="New password" data-pw-input="${s.id}" autocomplete="new-password"><button class="btn small" data-set-pw="${s.id}">Set password</button><input type="email" placeholder="Email for password resets" data-email-input="${s.id}" value="${s.email ? esc(s.email) : ''}" autocomplete="email"><button class="btn small" data-set-email="${s.id}">Set email</button><button class="btn small" data-toggle-staff="${s.id}:${s.active ? '0' : '1'}">${s.active ? 'Deactivate' : 'Reactivate'}</button><span class="muted" data-pw-msg="${s.id}"></span></div>`).join('') +
+    `<h3>Create account</h3><div class="row"><input id="ns-name" placeholder="Full name"><input id="ns-login" placeholder="Login name"><input id="ns-email" type="email" placeholder="Email (for password resets)"><input id="ns-pass" type="password" placeholder="Password"><select id="ns-role"><option>server</option><option>kitchen</option><option>manager</option></select></div>
      <button class="btn primary" id="ns-add">Create account</button> <span id="ns-msg" class="muted"></span>
      <h3>Today's roster</h3>` +
     (shifts.length ? shifts.map((s) => `<div class="seat-chip"><span>${esc(s.meal_period)} — ${esc(s.staff_name || '')} (${esc(s.role_on_shift)})</span></div>`).join('') : '<p class="muted">No roster entries for today yet.</p>') +
     `<div class="row"><select id="sh-staff">${staff.filter((s) => s.active).map((s) => `<option value="${s.id}">${esc(s.full_name)}</option>`).join('')}</select><select id="sh-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select><button class="btn" id="sh-add">Add to today's roster</button></div>`;
   $('ns-add').addEventListener('click', async () => {
     try {
-      await api('/staff', { method: 'POST', body: { full_name: $('ns-name').value, login_name: $('ns-login').value, password: $('ns-pass').value, role: $('ns-role').value } });
+      await api('/staff', { method: 'POST', body: { full_name: $('ns-name').value, login_name: $('ns-login').value, email: $('ns-email').value.trim() || undefined, password: $('ns-pass').value, role: $('ns-role').value } });
       loadManagerStaff();
     } catch (e) { $('ns-msg').textContent = e.message; }
   });
@@ -1089,6 +1140,16 @@ async function loadManagerStaff() {
       input.value = '';
       // No list reload here: the confirmation message must stay visible.
       if (msg) msg.textContent = `Password updated for ${acct ? acct.full_name : 'this account'}.`;
+    } catch (e) { if (msg) msg.textContent = e.message; }
+  }));
+  document.querySelectorAll('[data-set-email]').forEach((b) => b.addEventListener('click', async () => {
+    const id = b.dataset.setEmail;
+    const input = document.querySelector(`[data-email-input="${id}"]`);
+    const msg = document.querySelector(`[data-pw-msg="${id}"]`);
+    const acct = staff.find((s) => s.id === id);
+    try {
+      await api(`/staff/${id}`, { method: 'PATCH', body: { email: input ? input.value.trim() : '' } });
+      if (msg) msg.textContent = `Email updated for ${acct ? acct.full_name : 'this account'}.`;
     } catch (e) { if (msg) msg.textContent = e.message; }
   }));
 }
@@ -1229,6 +1290,10 @@ async function loadSettingsTab() {
     <h3>Sign-in lockout</h3>
     <p class="muted">How many wrong passwords in a row lock a staff account, so staff are not sent back to a manager over a simple typo. A locked account stays locked for ${s.lockout_minutes || 15} minutes, or until a manager resets its password under Staff &amp; roster. Changes take effect immediately.</p>
     <label>Failed sign-in attempts before lockout <select id="set-attempts">${options}</select></label>
+    <h3>Password reset email</h3>
+    ${s.mail_configured
+      ? '<p class="muted">Email sending is configured. Staff who forget a password can reset it from the sign-in screen with a code sent to the email on their account.</p>'
+      : '<p class="error">Email sending is not configured — password-reset codes cannot be sent. Until the mail settings (SMTP_USER and SMTP_PASS) are added to the site environment in Netlify, the "Forgot password?" flow records the request but no email goes out, and a manager must reset passwords here under Staff &amp; roster instead.</p>'}
     <button class="btn primary" id="set-save">Save</button> <span id="set-msg" class="muted"></span>`;
   $('set-save').addEventListener('click', async () => {
     try {

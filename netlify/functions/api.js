@@ -11,6 +11,7 @@
 const { createApp } = require('../../lib/app');
 const { createMemoryStore } = require('../../lib/store-memory');
 const { buildSeed } = require('../../lib/seed');
+const { createMailer } = require('../../lib/mailer');
 
 let appPromise = null;
 
@@ -24,7 +25,10 @@ async function getApp() {
       } else {
         store = createMemoryStore(buildSeed());
       }
-      return createApp(store);
+      // Wave 10: the mailer reads SMTP_* from the Netlify environment.
+      // Unconfigured is a supported state — password resets then record
+      // honestly that no email was sent (see lib/mailer.js).
+      return createApp(store, { mailer: createMailer(process.env) });
     })();
   }
   return appPromise;
