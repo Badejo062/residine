@@ -180,6 +180,6 @@ function emptyState(mark, title, body, actionHtml) {
     `<div class="es-title">${title}</div><p class="es-body">${body}</p>${actionHtml || ''}</div>`;
 }
 
-const api = { initials, avatarColor, AVATAR_COLORS, FLOOR_STATES, floorStates, floorGridHtml, floorListHtml, checkConflicts, STATUS_META, donutCss, barRowsHtml, emptyState };
-if (typeof module !== 'undefined' && module.exports) module.exports = api;
-if (typeof window !== 'undefined') window.ResiView = api;
+const viewkitApi = { initials, avatarColor, AVATAR_COLORS, FLOOR_STATES, floorStates, floorGridHtml, floorListHtml, checkConflicts, STATUS_META, donutCss, barRowsHtml, emptyState };
+if (typeof module !== 'undefined' && module.exports) module.exports = viewkitApi;
+if (typeof window !== 'undefined') window.ResiView = viewkitApi;

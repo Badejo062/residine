@@ -1837,7 +1837,7 @@ describe('Wave 13 diagnostic beacon + self-healing worker (source-level)', () =>
   });
 
   test('service worker is v12 and deletes every cache on install before precaching', () => {
-    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v12';"), 'the cache name is residine-shell-v12');
+    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v13';"), 'the cache name is residine-shell-v13');
     const installAt = swSrc.indexOf("addEventListener('install'");
     const deleteAllAt = swSrc.indexOf('keys.map((k) => caches.delete(k))', installAt);
     const precacheAt = swSrc.indexOf('c.addAll(SHELL)', installAt);
@@ -1868,5 +1868,37 @@ describe('Wave 13 diagnostic beacon + self-healing worker (source-level)', () =>
     assert.ok(swSrc.includes('const hit = await caches.match(e.request);'),
       'the cache is only the fallback when the network fails');
     assert.ok(swSrc.includes("if (url.pathname.startsWith('/api/')) return;"), 'API requests still bypass the worker');
+  });
+});
+
+// ---------- Wave 14: the shared-scope collision that killed the page ----------
+// Root cause of the dead sign-in page (found Dec 29, 2026 by the Wave 13
+// beacon): viewkit.js declared a top-level `const api` and app.js declares
+// `async function api(...)`. Classic scripts share ONE global scope in a
+// browser, so app.js died at parse with "Identifier 'api' has already been
+// declared" — no handler ever attached, while every per-file check passed.
+// These tests pin the property whose absence hid the bug for five waves:
+// the files that share a page must parse TOGETHER, in one scope.
+describe('Wave 14 shared-scope safety (the api collision)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const pub = (...p) => fs.readFileSync(path.join(__dirname, '..', 'public', ...p), 'utf8');
+
+  test('viewkit.js + app.js parse together in a single shared scope', () => {
+    const combined = pub('viewkit.js') + '\n;\n' + pub('app.js');
+    assert.doesNotThrow(() => new Function(combined), /already been declared/);
+  });
+
+  test('no top-level name is declared by both viewkit.js and app.js', () => {
+    const names = (src) => new Set([...src.matchAll(/^(?:const|let|class|var|function|async function)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]));
+    const vk = names(pub('viewkit.js'));
+    const collisions = [...names(pub('app.js'))].filter((n) => vk.has(n));
+    assert.deepEqual(collisions, []);
+  });
+
+  test('viewkit exposes its helpers as viewkitApi / window.ResiView, never a bare global `api`', () => {
+    const vk = pub('viewkit.js');
+    assert.ok(!/^const api\s*=/m.test(vk), 'viewkit must not declare a top-level const api');
+    assert.ok(vk.includes('window.ResiView = viewkitApi'));
   });
 });

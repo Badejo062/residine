@@ -8,5 +8,5 @@
   "scripts": {
     "test": "node --test tests/residine.test.js"
   },
-  "version": "2.4.2"
+  "version": "2.4.3"
 }

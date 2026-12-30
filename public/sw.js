@@ -10,7 +10,7 @@
 // shell, and (b) is network-first for pages and code, so a cached
 // script can never be served twice — the fresh copy always wins when
 // the network answers, and the cache is only the offline fallback.
-const CACHE = 'residine-shell-v12';
+const CACHE = 'residine-shell-v13';
 const SHELL = ['/', '/styles.css', '/app.js', '/viewkit.js', '/manifest.json', '/board.html', '/board.js'];
 
 self.addEventListener('install', (e) => {
