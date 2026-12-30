@@ -1788,3 +1788,85 @@ describe('Wave 12 frontend resilience (source-level)', () => {
     assert.equal(storeGet('rd-lang'), 'es');
   });
 });
+
+// ---------- Wave 13: diagnostic beacon + self-healing service worker (source-level) ----------
+// The live sign-in page rendered in full in real browsers while its
+// JavaScript never ran — identical files, valid syntax, no CSP — so
+// Wave 13 makes the page report where execution stops, in plain sight,
+// with no developer tools: an inline script writes the first half of a
+// build stamp, app.js appends the second half at boot. The worker is
+// rebuilt self-healing at the same time: it deletes every existing
+// cache on install and serves pages and code network-first, so a bad
+// cached script can never be served twice. As with Wave 12, this suite
+// has no DOM or worker harness for the frontend, so the checks are
+// source-level by design: they pin the exact properties the diagnosis
+// and the healing depend on.
+describe('Wave 13 diagnostic beacon + self-healing worker (source-level)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const indexSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
+
+  test('sign-in view carries the build-stamp element under the login error line', () => {
+    assert.ok(indexSrc.includes('<p id="build-stamp" class="muted" aria-hidden="true"></p>'),
+      'the build-stamp element is present with its exact markup');
+    const loginBoxAt = indexSrc.indexOf('id="login-box"');
+    const errorAt = indexSrc.indexOf('id="login-error"');
+    const stampAt = indexSrc.indexOf('id="build-stamp"');
+    assert.ok(loginBoxAt !== -1 && errorAt > loginBoxAt && stampAt > errorAt,
+      'the stamp sits inside #login-box, below the login error line');
+  });
+
+  test('inline beacon script is the last script before </body> and writes stage 1', () => {
+    assert.ok(indexSrc.includes('window.__rdInline = true;'), 'the inline beacon sets its window flag');
+    assert.ok(indexSrc.includes("'build check: page code OK'"), 'the inline beacon writes the stage-1 stamp text');
+    const appTagAt = indexSrc.indexOf('<script src="/app.js"></script>');
+    const beaconAt = indexSrc.indexOf('window.__rdInline = true;');
+    const bodyEndAt = indexSrc.lastIndexOf('</body>');
+    assert.ok(appTagAt !== -1 && beaconAt > appTagAt && beaconAt < bodyEndAt,
+      'the inline beacon runs after the app.js tag and before the body closes');
+  });
+
+  test('app.js completes the stamp at boot (stage 2)', () => {
+    const bootAt = appSrc.indexOf('async function boot()');
+    const stampAt = appSrc.indexOf("' · app code OK'");
+    assert.ok(bootAt !== -1 && stampAt > bootAt, 'the stamp append lives inside boot()');
+    assert.ok(appSrc.includes("const stampEl = $('build-stamp');"), 'boot() looks the stamp element up');
+    assert.ok(appSrc.includes('if (stampEl)'), 'the append is guarded on the element existing');
+  });
+
+  test('service worker is v12 and deletes every cache on install before precaching', () => {
+    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v12';"), 'the cache name is residine-shell-v12');
+    const installAt = swSrc.indexOf("addEventListener('install'");
+    const deleteAllAt = swSrc.indexOf('keys.map((k) => caches.delete(k))', installAt);
+    const precacheAt = swSrc.indexOf('c.addAll(SHELL)', installAt);
+    const skipAt = swSrc.indexOf('self.skipWaiting()', installAt);
+    assert.ok(installAt !== -1 && deleteAllAt > installAt, 'install deletes every existing cache');
+    assert.ok(precacheAt > deleteAllAt, 'the shell precaches only after the flush');
+    assert.ok(skipAt > installAt, 'install still calls skipWaiting');
+    assert.ok(swSrc.includes('A failed precache must never wedge the site'),
+      'the precache failure path is present, so a failed precache cannot wedge the site');
+  });
+
+  test('service worker activates by deleting non-current caches and claiming clients', () => {
+    const activateAt = swSrc.indexOf("addEventListener('activate'");
+    assert.ok(activateAt !== -1, 'an activate handler exists');
+    assert.ok(swSrc.indexOf('k !== CACHE', activateAt) > activateAt,
+      'activate deletes every cache whose name is not the current one');
+    assert.ok(swSrc.indexOf('self.clients.claim()', activateAt) > activateAt,
+      'activate claims clients');
+  });
+
+  test('service worker is network-first for pages and code, API always live', () => {
+    assert.ok(swSrc.includes("e.request.mode === 'navigate'"), 'navigations are treated as page requests');
+    for (const ext of ["'.js'", "'.html'", "'.css'"]) {
+      assert.ok(swSrc.includes(`url.pathname.endsWith(${ext})`), `${ext} requests are network-first`);
+    }
+    assert.ok(swSrc.includes('const fresh = await fetch(e.request);'), 'the network is tried first');
+    assert.ok(swSrc.includes('c.put(e.request, fresh.clone())'), 'a fresh success refreshes the cache copy');
+    assert.ok(swSrc.includes('const hit = await caches.match(e.request);'),
+      'the cache is only the fallback when the network fails');
+    assert.ok(swSrc.includes("if (url.pathname.startsWith('/api/')) return;"), 'API requests still bypass the worker');
+  });
+});

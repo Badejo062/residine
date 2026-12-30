@@ -199,6 +199,11 @@ function residentCard(r, actionsHtml) {
 
 // ---------------- Boot / auth ----------------
 async function boot() {
+  // Wave 13 diagnostic beacon (stage 2 of 2): complete the build stamp
+  // the inline script in index.html started. Reaching this line proves
+  // app.js loaded and executed; see the stamp legend in index.html.
+  const stampEl = $('build-stamp');
+  if (stampEl) stampEl.textContent += ' · app code OK';
   // Wave 11: settings and session are independent — fetch them in
   // parallel instead of one after the other, and let each land when
   // it lands. Outcomes are unchanged: settings failure is retried

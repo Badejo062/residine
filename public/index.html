@@ -55,6 +55,7 @@
     <label>Password <input id="login-pass" type="password" autocomplete="current-password"></label>
     <button id="login-btn" class="btn primary big" data-i18n="signin_btn">Sign in</button>
     <p id="login-error" class="error" role="alert"></p>
+    <p id="build-stamp" class="muted" aria-hidden="true"></p>
     <p><button id="forgot-btn" class="btn small" type="button">Forgot password?</button></p>
     </div>
     <div id="reset-box" hidden>
@@ -300,5 +301,18 @@
 
 <script src="/viewkit.js"></script>
 <script src="/app.js"></script>
+<script>
+// Wave 13 diagnostic beacon (stage 1 of 2): this inline script runs only
+// if the browser actually executes the page's own code. It writes the
+// first half of the build stamp under the sign-in button; app.js appends
+// the second half when it boots. Both halves present = all page code
+// ran. Only this half = app.js did not run. Neither = the browser is
+// showing a stale cached page, not this one.
+(function () {
+  window.__rdInline = true;
+  var el = document.getElementById('build-stamp');
+  if (el) el.textContent = 'build check: page code OK';
+})();
+</script>
 </body>
 </html>

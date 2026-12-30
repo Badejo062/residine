@@ -1,16 +1,69 @@
-// ResiDine service worker: caches the app shell so screens open instantly.
-// Orders are NEVER cached or faked offline — a send only counts when the
-// server confirms it (see plan §7, Limit 5).
-const CACHE = 'residine-shell-v11';
+// ResiDine service worker (Wave 13: self-healing).
+// The shell cache exists only so screens open fast when the network is
+// slow or gone. Orders are NEVER cached or faked offline — a send only
+// counts when the server confirms it (see plan §7, Limit 5).
+//
+// Why self-healing: the Wave 11 worker was cache-first for the whole
+// shell, so a single bad copy of a script, cached during a deploy, was
+// served forever and the page rendered with dead buttons. This worker
+// (a) wipes every existing cache on install, before precaching its own
+// shell, and (b) is network-first for pages and code, so a cached
+// script can never be served twice — the fresh copy always wins when
+// the network answers, and the cache is only the offline fallback.
+const CACHE = 'residine-shell-v12';
 const SHELL = ['/', '/styles.css', '/app.js', '/viewkit.js', '/manifest.json', '/board.html', '/board.js'];
+
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    // Flush first: no cache from any earlier version survives install.
+    const keys = await caches.keys();
+    await Promise.all(keys.map((k) => caches.delete(k)));
+    try {
+      const c = await caches.open(CACHE);
+      await c.addAll(SHELL);
+    } catch {
+      // A failed precache must never wedge the site: the fetch handler
+      // below still serves live network responses without any cache.
+    }
+    await self.skipWaiting();
+  })());
 });
+
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.pathname.startsWith('/api/')) return; // API always live
+  const isPageOrCode = e.request.mode === 'navigate'
+    || url.pathname.endsWith('.js')
+    || url.pathname.endsWith('.html')
+    || url.pathname.endsWith('.css');
+  if (isPageOrCode) {
+    // Network-first: fetch fresh, refresh the cache copy on success,
+    // and fall back to the cache only when the network fails.
+    e.respondWith((async () => {
+      try {
+        const fresh = await fetch(e.request);
+        if (fresh && fresh.ok) {
+          const c = await caches.open(CACHE);
+          c.put(e.request, fresh.clone());
+        }
+        return fresh;
+      } catch {
+        const hit = await caches.match(e.request);
+        if (hit) return hit;
+        throw new Error('offline and not cached');
+      }
+    })());
+    return;
+  }
+  // Images, fonts, and everything else: cache-first is fine — a stale
+  // picture can never break the app the way a stale script can.
   e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request)));
 });
