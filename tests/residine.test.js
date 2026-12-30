@@ -917,3 +917,123 @@ describe('api wave 7', () => {
     assert.ok(d.body.alerts.locked_accounts.some((a) => a.login_name === 'locktest'));
   });
 });
+
+// ---------- Wave 8: design upgrade (floor view, view kit, charts) ----------
+const viewkit = require('../public/viewkit');
+
+describe('wave 8 view kit units', () => {
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const tables = [
+    { id: 't1', label: 'Table 1', seats_max: 4, venue: 'dining_room' },
+    { id: 't2', label: 'Table 2', seats_max: 2, venue: 'dining_room' },
+    { id: 't3', label: 'Bistro 1', seats_max: 4, venue: 'bistro' },
+    { id: 'tr', label: 'In-room tray', seats_max: 1, venue: 'in_room' },
+  ];
+  const order = (id, table_id, status, minsAgo, seats = 2) => ({
+    id, table_id, status, seats, items_count: seats, server_name: 'Ava', meal_period: 'lunch',
+    sent_at: new Date(Date.now() - minsAgo * 60000).toISOString(),
+  });
+
+  test('floor states: free, sent, preparing, ready from the latest order; in-room excluded', () => {
+    const states = viewkit.floorStates(tables, [
+      order('o1', 't1', 'sent', 30), order('o2', 't1', 'preparing', 10),
+      order('o3', 't2', 'ready', 5),
+    ], { now: new Date() });
+    assert.equal(states.length, 3); // the in-room tray pseudo-table is not a floor table
+    assert.equal(states.find((s) => s.table.id === 't1').state, 'preparing'); // latest wins
+    assert.equal(states.find((s) => s.table.id === 't1').ageMin, 10);
+    assert.equal(states.find((s) => s.table.id === 't2').state, 'ready');
+    assert.equal(states.find((s) => s.table.id === 't3').state, 'free');
+  });
+
+  test('floor states: cancelled never occupies; my in-progress party reads ordering', () => {
+    const states = viewkit.floorStates(tables, [order('o9', 't1', 'cancelled', 3)], { myPartyTableId: 't2', now: new Date() });
+    assert.equal(states.find((s) => s.table.id === 't1').state, 'free');
+    assert.equal(states.find((s) => s.table.id === 't2').state, 'ordering');
+  });
+
+  test('floor grid and list render fixture tables with state classes and no raw HTML injection', () => {
+    const states = viewkit.floorStates(tables, [order('o1', 't1', 'sent', 12)], { now: new Date() });
+    const grid = viewkit.floorGridHtml(states, esc);
+    assert.match(grid, /floor-table st-sent/);
+    assert.match(grid, /Table 1/);
+    assert.match(grid, /Dining room/);
+    const list = viewkit.floorListHtml(states, esc);
+    assert.match(list, /floor-row/);
+    assert.match(list, /Sent/);
+    const evil = viewkit.floorGridHtml(viewkit.floorStates([{ id: 'x', label: '<script>bad</script>', seats_max: 2, venue: 'dining_room' }], [], {}), esc);
+    assert.ok(!evil.includes('<script>bad</script>'));
+    assert.match(evil, /&lt;script&gt;/);
+  });
+
+  test('conflict mirror agrees with the server rules on the classic cases', () => {
+    const settings = { alcohol_enabled: true };
+    const margaret = { allergies: ['peanuts'], diet_type: 'regular', texture: 'regular', alcohol_allowed: true };
+    assert.equal(viewkit.checkConflicts(margaret, { name: 'Peanut Noodle Bowl', allergen_tags: ['peanuts'], nutrition_flags: [], texture: 'regular', category: 'entrée' }, settings).length, 1);
+    assert.equal(viewkit.checkConflicts(margaret, { name: 'Garden Salad', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'entrée' }, settings).length, 0);
+    const dorothy = { allergies: [], diet_type: 'regular', texture: 'pureed', alcohol_allowed: false };
+    assert.ok(viewkit.checkConflicts(dorothy, { name: 'Toast', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'side' }, settings).some((c) => c.type === 'texture'));
+    assert.ok(viewkit.checkConflicts(dorothy, { name: 'Wine', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'alcohol' }, settings).some((c) => c.type === 'alcohol-restricted'));
+    const harold = { allergies: [], diet_type: 'diabetic', texture: 'regular', alcohol_allowed: true };
+    assert.ok(viewkit.checkConflicts(harold, { name: 'Pancakes', allergen_tags: [], nutrition_flags: ['high-sugar'], texture: 'regular', category: 'entrée' }, settings).some((c) => c.type === 'diet'));
+    assert.ok(viewkit.checkConflicts(null, { name: 'Wine', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'alcohol' }, { alcohol_enabled: false }).some((c) => c.type === 'facility-policy'));
+  });
+
+  test('donut and bars are computed from the counts given, nothing else', () => {
+    const d = viewkit.donutCss({ sent: 1, ready: 3 });
+    assert.equal(d.total, 4);
+    assert.match(d.css, /conic-gradient/);
+    assert.match(d.css, /#b26a00 0deg 90deg/); // sent is exactly one quarter
+    assert.equal(viewkit.donutCss({}).total, 0);
+    const bars = viewkit.barRowsHtml({ sent: 2, ready: 4 }, esc);
+    assert.match(bars, /width:100%/);
+    assert.match(bars, /width:50%/);
+    assert.equal(viewkit.barRowsHtml({}, esc).includes('bar-fill'), false);
+  });
+
+  test('initials and avatar color are stable per person', () => {
+    assert.equal(viewkit.initials('Margaret', 'Ellis'), 'ME');
+    assert.equal(viewkit.avatarColor('Margaret Ellis'), viewkit.avatarColor('Margaret Ellis'));
+    assert.ok(viewkit.AVATAR_COLORS.includes(viewkit.avatarColor('Harold Finch')));
+  });
+});
+
+describe('api wave 8', () => {
+  async function buildPartyW8(cookie, seats, period = 'lunch') {
+    const res = await call('POST', '/parties', { cookie, body: { table_id: 'tbl-2', meal_period: period, seats } });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return res.body;
+  }
+
+  test('Wave 8: floor feed is room-wide, light, and frees a table on cancel', async () => {
+    const ava = await login('ava', 'demo-server');
+    // ('ben' is locked by the lockout test above, so the second reader
+    // here is the kitchen account — the point is a *different* staff
+    // member seeing the room-wide state.)
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const party = await buildPartyW8(ava, [{ seat_number: 1, resident_id: 'res-ruth' }, { seat_number: 2, resident_id: 'res-george' }]);
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-garden-salad' }, { seat_id: party.seats[1].id, menu_item_id: 'mi-tomato-soup' }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    // The other server sees the table state too — that is the point of a floor view.
+    const floor = await call('GET', '/orders?scope=floor', { cookie: kitchen });
+    assert.equal(floor.status, 200);
+    const row = floor.body.find((o) => o.id === order.body.id);
+    assert.ok(row, 'floor feed includes the order');
+    assert.equal(row.table_id, 'tbl-2');
+    assert.equal(row.table_label, 'Table 2');
+    assert.equal(row.status, 'sent');
+    assert.equal(row.server_name, 'Ava (Demo Server)');
+    assert.equal(row.seats, 2);
+    // Light means light: no resident names, no item detail on the floor feed.
+    assert.equal(row.items, undefined);
+    assert.ok(!JSON.stringify(row).includes('Ruth'));
+    // Order bundles now carry table_id (additive).
+    const mine = await call('GET', '/orders?scope=mine', { cookie: ava });
+    assert.equal(mine.body.find((o) => o.id === order.body.id).table_id, 'tbl-2');
+    // Cancel frees the table on the floor feed (the owning server may
+    // cancel a sent order; kitchen may not — see lib/orders.js).
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: ava, body: { to: 'cancelled' } })).status, 200);
+    const floor2 = await call('GET', '/orders?scope=floor', { cookie: kitchen });
+    assert.ok(!floor2.body.some((o) => o.id === order.body.id));
+  });
+});

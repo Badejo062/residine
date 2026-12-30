@@ -1,10 +1,17 @@
 'use strict';
-/* ResiDine dining-room menu board (Wave 7). A read-only wall display:
-   it polls the public menu-board route (menu data only — the API never
-   sends resident, order, or staff data to this page) and re-renders.
-   If the manager turns the menu board module off, the route answers
-   404 and this page says so plainly instead of showing a stale menu. */
+/* ResiDine dining-room menu board (Wave 7; presentation upgraded in
+   Wave 8). A read-only wall display: it polls the public menu-board
+   route (menu data only — the API never sends resident, order, or
+   staff data to this page) and re-renders. The period being served
+   now is spotlighted — larger, gold-ruled, with its own original
+   ResiDine food illustration in the hero band — and the board cross-
+   fades when the serving period changes. If the manager turns the
+   menu board module off, the route answers 404 and this page says so
+   plainly instead of showing a stale menu. */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Original illustrations generated for ResiDine and bundled locally.
+const PERIOD_IMG = { breakfast: '/img/period-breakfast.webp', lunch: '/img/period-lunch.webp', dinner: '/img/period-dinner.webp' };
+let shownPeriod = null;
 
 function currentPeriod(now = new Date()) {
   const mins = now.getHours() * 60 + now.getMinutes();
@@ -27,10 +34,20 @@ async function loadBoard() {
     document.getElementById('board-date').textContent = new Date(`${data.date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
     document.getElementById('board-demo').hidden = !data.demo_data;
     const now = currentPeriod();
+    document.getElementById('board-now').textContent = `Now serving · ${now}`;
+    if (shownPeriod !== now) {
+      shownPeriod = now;
+      const hero = document.getElementById('board-hero-img');
+      if (hero && PERIOD_IMG[now]) hero.src = PERIOD_IMG[now];
+      wrap.classList.remove('board-fade');
+      void wrap.offsetWidth; // restart the fade on a period change
+      wrap.classList.add('board-fade');
+    }
     const order = ['breakfast', 'lunch', 'dinner'].filter((p) => data.periods[p]);
     wrap.innerHTML = order.length ? order.map((p) => `
       <section class="board-period ${p === now ? 'now' : ''}">
-        <h2>${p === now ? '▶ ' : ''}${esc(p)}${p === now ? ' — now serving' : ''}</h2>
+        <img class="bp-img" src="${PERIOD_IMG[p]}" alt="" aria-hidden="true">
+        <h2>${esc(p)}${p === now ? ' — now serving' : ''}</h2>
         ${data.periods[p].map((i) => `<div class="board-item ${i.is_86d ? 'soldout' : ''}">
           <span class="b-name">${esc(i.name)}</span>
           ${i.description ? `<span class="b-desc">${esc(i.description)}</span>` : ''}

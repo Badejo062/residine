@@ -3,7 +3,7 @@
    renders and collects. An order counts as Sent only after the API
    confirms it. */
 const $ = (id) => document.getElementById(id);
-const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], lastBlocked: null, lang: localStorage.getItem('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [] };
+const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: localStorage.getItem('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [] };
 const money = (cents) => `$${((cents || 0) / 100).toFixed(2)}`;
 
 // B-08: Spanish toggle for staff screens. Static screen chrome is
@@ -84,10 +84,61 @@ function dietaryBadges(r) {
   if (!r.dietary) return '';
   const d = r.dietary; let out = '';
   if (d.allergies && d.allergies.length) out += ` <span class="badge allergy">⚠ Allergy: ${esc(d.allergies.join(', '))}</span>`;
-  if (d.diet_type && d.diet_type !== 'regular') out += ` <span class="badge">${esc(d.diet_type)}</span>`;
-  if (d.texture && d.texture !== 'regular') out += ` <span class="badge">${esc(d.texture)}</span>`;
+  if (d.diet_type && d.diet_type !== 'regular') out += ` <span class="badge diet">${esc(d.diet_type)}</span>`;
+  if (d.texture && d.texture !== 'regular') out += ` <span class="badge diet">${esc(d.texture)}</span>`;
   if (d.alcohol_allowed === false) out += ' <span class="badge allergy">No alcohol</span>';
   return out;
+}
+
+// Wave 8: original stroke-art tiles per menu category (no imagery is
+// hotlinked or copied; these are drawn for ResiDine).
+const CAT_ART = {
+  'entrée': '<path d="M4 17a8 6.5 0 0 1 16 0z"/><path d="M2.5 18.5h19"/><path d="M9 7.5c1-1.2 1-2.2 0-3.4M12.5 7c1-1.2 1-2.2 0-3.4M16 7.5c1-1.2 1-2.2 0-3.4"/>',
+  starter: '<path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M7 7.5c1.5-1.8 3.5-2.5 5-1.5C13 4.6 15 4 16.5 5c-.3 1.8-1.7 3-3.5 3.2"/>',
+  side: '<path d="M5 10l2.5 9h9L19 10"/><path d="M8.5 10l1-5M12.5 10V4.5M16.5 10l-1-5"/>',
+  beverage: '<path d="M6 4h11l-1.2 16h-8.6z"/><path d="M6.8 9h9.6M14 4l2.5-1.8"/>',
+  alcohol: '<path d="M6 3.5h12c0 4.5-2.4 7-6 7S6 8 6 3.5z"/><path d="M12 10.5V19M8.5 20.5h7M6.2 6.5h11.6"/>',
+  dessert: '<path d="M5 20.5h14M6.5 20.5a5.5 5.5 0 0 1 11 0"/><path d="M12 15V12.5"/><circle cx="12" cy="10.5" r="1.6"/><path d="M12 8.9c.3-1.3 1.2-2 2.5-2.2-.2 1.3-1 2.1-2.5 2.2z"/>',
+};
+function miArt(category) {
+  const cat = String(category || '').toLowerCase();
+  const cls = CAT_ART[cat] ? `cat-${cat}` : 'cat-default';
+  const art = CAT_ART[cat] || CAT_ART['entrée'];
+  return `<span class="mi-art ${cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${art}</svg></span>`;
+}
+function menuItemCard(i, attrs) {
+  return `<button class="menu-item ${i.is_86d || !i.available ? 'is86' : ''}" ${attrs} ${i.is_86d || !i.available ? 'disabled' : ''}>${miArt(i.category)}<span class="mi-body"><span class="mi-name">${esc(i.name)}</span><small>${esc(i.category)}${i.allergen_tags.length ? ` · contains: ${esc(i.allergen_tags.join(', '))}` : ''}${i.is_86d ? ' · 86 (sold out)' : ''}</small></span><span class="mi-price">${money(i.price_cents)}</span></button>`;
+}
+
+// Wave 8: resident profile cards — search results read like people
+// profiles (initial avatar, apartment, warning-color dietary badges,
+// "the usual" visible), not table rows.
+function avatarHtml(r) {
+  const name = `${r.first_name || ''} ${r.last_name || ''}`;
+  return `<span class="avatar" style="background:${ResiView.avatarColor(name)}" aria-hidden="true">${esc(ResiView.initials(r.first_name, r.last_name))}</span>`;
+}
+function usualLine(r) {
+  const favs = (r && r.favorites) || [];
+  if (!favs.length) return '';
+  const names = favs.map((f) => {
+    const item = (state.menuAll || []).find((m) => m.id === f.menu_item_id);
+    return item ? item.name : null;
+  }).filter(Boolean);
+  const label = names.length ? names.join(' · ') : `${favs.length} favorite(s) saved`;
+  return `<div class="pc-usual">★ <strong>The usual:</strong> ${esc(label)}</div>`;
+}
+async function ensureMenuAll() {
+  if (!state.menuAll) state.menuAll = await api('/menu').catch(() => []);
+  return state.menuAll;
+}
+function residentCard(r, actionsHtml) {
+  return `<div class="profile-card rise">${avatarHtml(r)}<div class="pc-main">
+    <div class="pc-name">${esc(r.first_name)} ${esc(r.last_name)} <span class="apt">Apt ${esc(r.apartment_number)}</span>${r.has_photo ? ' <span class="badge">📷 Photo on file</span>' : ''}${celebrationBadges(r)}${dietaryBadges(r)}</div>
+    ${r.plan ? `<div class="pc-sub">Meal plan: ${esc(r.plan.plan_name)} — balance ${esc(r.plan.balance_display)}</div>` : ''}
+    ${r.preference_notes ? `<div class="pc-sub">Prefers: ${esc(r.preference_notes)}</div>` : ''}
+    ${r.care_notes ? `<div class="pc-sub">${esc(r.care_notes)}</div>` : ''}
+    ${usualLine(r)}
+    </div><div class="pc-actions">${actionsHtml || ''}</div></div>`;
 }
 
 // ---------------- Boot / auth ----------------
@@ -194,11 +245,67 @@ async function loadServerHome() {
       (load.avg_prep_minutes_today != null ? ` · Average prep today: ${load.avg_prep_minutes_today} min` : ' · No completed tickets yet today.');
   } catch { $('load-box').textContent = 'Kitchen load unavailable.'; }
   const orders = await api('/orders?scope=mine').catch(() => []);
+  state.myOrders = orders;
   $('my-orders').innerHTML = orders.length ? orders.slice().reverse().map(orderCard).join('') : '<p class="muted">No orders yet today. Start a table to take your first order.</p>';
-  document.querySelectorAll('[data-serve]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.serve, 'served')));
-  document.querySelectorAll('[data-deliver]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.deliver, b.dataset.to)));
-  document.querySelectorAll('[data-checks]').forEach((b) => b.addEventListener('click', () => toggleChecks(b.dataset.checks)));
+  bindOrderCardActions($('my-orders'));
+  loadFloor();
 }
+function bindOrderCardActions(root) {
+  if (!root) return;
+  root.querySelectorAll('[data-serve]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.serve, 'served')));
+  root.querySelectorAll('[data-deliver]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.deliver, b.dataset.to)));
+  root.querySelectorAll('[data-checks]').forEach((b) => b.addEventListener('click', () => toggleChecks(b.dataset.checks)));
+}
+
+// ---------------- Dining-room floor view (Wave 8) ----------------
+// The centerpiece of the server home: every table in the room as a
+// live card — state color, seats, server, age — derived from the
+// tables list plus the light floor feed (GET /orders?scope=floor).
+// Tapping a free table starts a party on it; tapping an occupied one
+// opens its order below the grid.
+async function loadFloor() {
+  const box = $('floor-box');
+  if (!box) return;
+  const [tables, orders] = await Promise.all([
+    api('/tables').catch(() => []),
+    api('/orders?scope=floor').catch(() => []),
+  ]);
+  state.floorStates = ResiView.floorStates(tables, orders, { myPartyTableId: state.party ? state.party.table_id : null });
+  $('floor-legend').innerHTML = Object.entries(ResiView.FLOOR_STATES)
+    .filter(([k]) => ['free', 'ordering', 'sent', 'preparing', 'ready', 'served'].includes(k))
+    .map(([, m]) => `<span><span class="floor-dot" style="background:${m.color}"></span>${m.label}</span>`).join('');
+  box.innerHTML = state.floorStates.length
+    ? (state.floorView === 'list' ? ResiView.floorListHtml(state.floorStates, esc) : ResiView.floorGridHtml(state.floorStates, esc))
+    : '<p class="muted">No tables are set up yet. A manager can add tables under Settings.</p>';
+  box.querySelectorAll('[data-floor-table]').forEach((b) => b.addEventListener('click', () => floorTableTap(b.dataset.floorTable)));
+}
+function floorTableTap(tableId) {
+  const s = state.floorStates.find((x) => x.table.id === tableId);
+  if (!s) return;
+  const detail = $('floor-detail');
+  if (s.state === 'free' || s.state === 'ordering') {
+    detail.innerHTML = '';
+    const sel = $('party-table');
+    if (sel) sel.value = tableId;
+    document.querySelector('[data-tab="party"]').click();
+    if (s.state === 'free') $('seat-search').focus();
+    return;
+  }
+  const mine = state.myOrders.find((o) => o.id === s.order.id);
+  if (mine) {
+    detail.innerHTML = orderCard(mine);
+    bindOrderCardActions(detail);
+  } else {
+    detail.innerHTML = `<div class="ticket rise"><strong>${esc(s.table.label)}</strong> · ${esc(s.order.meal_period || '')} · <span class="status">${esc(s.order.status)}</span> · <span class="age">${s.ageMin} min</span><br>` +
+      `${s.order.seats} seat(s) · ${s.order.items_count} item(s) · Server ${esc(s.order.server_name || '')}. This table is being served by ${esc(s.order.server_name || 'another server')}.</div>`;
+  }
+  detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+$('floor-view-grid').addEventListener('click', () => { state.floorView = 'floor'; $('floor-view-grid').classList.add('active'); $('floor-view-list').classList.remove('active'); loadFloor(); });
+$('floor-view-list').addEventListener('click', () => { state.floorView = 'list'; $('floor-view-list').classList.add('active'); $('floor-view-grid').classList.remove('active'); loadFloor(); });
+setInterval(() => {
+  if (state.me && !$('view-server').hidden && !$('tab-home').hidden) loadFloor();
+}, 30000);
 function orderCard(o) {
   const mins = Math.max(0, Math.round((Date.now() - new Date(o.sent_at)) / 60000));
   const items = o.items.map((i) => `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' (HELD)' : ''}` : ''}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}`).join('<br>');
@@ -238,12 +345,17 @@ $('lookup-q').addEventListener('input', () => {
   lookupTimer = setTimeout(async () => {
     const q = $('lookup-q').value.trim();
     const rows = await api(`/residents?q=${encodeURIComponent(q)}`).catch(() => []);
+    await ensureMenuAll();
     $('lookup-results').innerHTML = rows.length ? rows.map((r) =>
-      `<div class="result-row"><div><strong>${esc(r.first_name)} ${esc(r.last_name)}</strong> · Apt ${esc(r.apartment_number)}${r.has_photo ? ' · 📷' : ''}${celebrationBadges(r)}${dietaryBadges(r)}` +
-      (r.plan ? `<br><span class="muted">Meal plan: ${esc(r.plan.plan_name)} — balance ${esc(r.plan.balance_display)}</span>` : '') +
-      (r.preference_notes ? `<br><span class="muted">Prefers: ${esc(r.preference_notes)}</span>` : '') +
-      (r.care_notes ? `<br><span class="muted">${esc(r.care_notes)}</span>` : '') + '</div></div>').join('')
+      residentCard(r, `<button class="btn small primary" data-start-table="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">Start a table</button>`)).join('')
       : '<p class="muted">No residents match that search.</p>';
+    document.querySelectorAll('[data-start-table]').forEach((b) => b.addEventListener('click', () => {
+      if (!state.seats.some((s) => s.resident_id === b.dataset.startTable)) {
+        state.seats.push({ resident_id: b.dataset.startTable, label: b.dataset.name });
+      }
+      renderSeats();
+      document.querySelector('[data-tab="party"]').click();
+    }));
   }, 200);
 });
 
@@ -259,9 +371,9 @@ $('seat-search').addEventListener('input', () => {
     const q = $('seat-search').value.trim();
     if (!q) { $('seat-results').innerHTML = ''; return; }
     const rows = await api(`/residents?q=${encodeURIComponent(q)}`).catch(() => []);
+    await ensureMenuAll();
     $('seat-results').innerHTML = rows.map((r) =>
-      `<div class="result-row"><div><strong>${esc(r.first_name)} ${esc(r.last_name)}</strong> · Apt ${esc(r.apartment_number)}${celebrationBadges(r)}${dietaryBadges(r)}</div>` +
-      `<button class="btn small" data-add-seat="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">Add seat</button></div>`).join('');
+      residentCard(r, `<button class="btn small primary" data-add-seat="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">Add seat</button>`)).join('');
     document.querySelectorAll('[data-add-seat]').forEach((b) => b.addEventListener('click', () => {
       state.seats.push({ resident_id: b.dataset.addSeat, label: b.dataset.name });
       renderSeats();
@@ -319,11 +431,15 @@ $('party-create').addEventListener('click', async () => {
       if (d.alcohol_allowed === false) bits.push('no alcohol');
       return bits.length ? `Seat ${s.seat_number} — ${r.first_name} ${r.last_name}: ${bits.join(' · ')}` : null;
     }).filter(Boolean);
-    $('dietary-summary').textContent = flags.length ? `Dietary flags at this table:\n${flags.join('\n')}` : 'No dietary flags at this table.';
+    const dsum = $('dietary-summary');
+    dsum.textContent = flags.length ? `⚠ Dietary flags at this table — check every order against these:\n${flags.join('\n')}` : '✓ No dietary flags at this table.';
+    dsum.className = `dietary-banner ${flags.length ? 'has-flags' : 'clear'}`;
     $('order-seat').innerHTML = state.party.seats.map((s) =>
       `<option value="${s.id}">Seat ${s.seat_number} — ${esc(s.resident ? `${s.resident.first_name} ${s.resident.last_name}` : `${s.guest_label} (Guest)`)}${s.resident && s.resident.plan ? ` · plan balance ${esc(s.resident.plan.balance_display)}` : ''}</option>`).join('');
+    buildCatRail();
     await loadMenuGrid();
     renderReview();
+    renderSeatRail();
     $('order-card').scrollIntoView({ behavior: 'smooth' });
   } catch (e) { $('party-error').textContent = e.message; }
 });
@@ -334,24 +450,88 @@ async function loadMenuGrid() {
   state.menu = await api(`/menu?meal_period=${encodeURIComponent(period)}`).catch(() => []);
   renderMenuGrid();
 }
+const CATEGORIES = ['', 'entrée', 'starter', 'side', 'beverage', 'alcohol', 'dessert'];
+function buildCatRail() {
+  const rail = $('cat-rail');
+  if (!rail) return;
+  rail.innerHTML = CATEGORIES.map((c) =>
+    `<button class="cat-btn ${($('order-category').value || '') === c ? 'active' : ''}" data-cat="${esc(c)}">${c ? miArt(c) : '<span class="mi-art cat-default"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span>'}<span>${c ? esc(c) : 'All'}</span></button>`).join('');
+  rail.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', () => {
+    $('order-category').value = b.dataset.cat;
+    rail.querySelectorAll('.cat-btn').forEach((x) => x.classList.toggle('active', x === b));
+    renderMenuGrid();
+  }));
+}
 function renderMenuGrid() {
   const cat = $('order-category').value;
   const items = state.menu.filter((i) => !cat || i.category === cat);
-  $('menu-grid').innerHTML = items.length ? items.map((i) =>
-    `<button class="menu-item ${i.is_86d || !i.available ? 'is86' : ''}" data-item="${i.id}" ${i.is_86d || !i.available ? 'disabled' : ''}>${esc(i.name)}<small>${esc(i.category)}${i.allergen_tags.length ? ` · contains: ${esc(i.allergen_tags.join(', '))}` : ''}${i.is_86d ? ' · 86 (sold out)' : ''}</small></button>`).join('')
+  $('menu-grid').innerHTML = items.length ? items.map((i) => menuItemCard(i, `data-item="${i.id}"`)).join('')
     : '<p class="muted">No items in this category for this meal.</p>';
   document.querySelectorAll('[data-item]').forEach((b) => b.addEventListener('click', () => {
     const item = state.menu.find((m) => m.id === b.dataset.item);
     state.cart.push({ seat_id: $('order-seat').value, menu_item_id: item.id, item_name: item.name, quantity: 1, modifiers: '', special_instructions: '', course: Number($('order-course').value) || 1 });
     renderReview();
+    renderSeatRail();
   }));
 }
 $('order-category').addEventListener('change', renderMenuGrid);
+// Wave 8: per-seat rail — tap a seat to order for them; the count badge
+// is that seat's running item count, and a red ⚠ marks a seat whose
+// resident has dietary flags the server must keep in view.
+function renderSeatRail() {
+  const rail = $('seat-rail');
+  if (!rail || !state.party) return;
+  const activeId = $('order-seat').value;
+  rail.innerHTML = state.party.seats.map((s) => {
+    const count = state.cart.filter((c) => c.seat_id === s.id).reduce((a, c) => a + (c.quantity || 1), 0);
+    const name = s.resident ? `${s.resident.first_name} ${s.resident.last_name}` : `${s.guest_label} (Guest)`;
+    const d = s.resident && s.resident.dietary;
+    const warn = d && ((d.allergies && d.allergies.length) || (d.diet_type && d.diet_type !== 'regular') || (d.texture && d.texture !== 'regular') || d.alcohol_allowed === false);
+    return `<button class="seat-btn ${s.id === activeId ? 'active' : ''}" data-seat-pick="${s.id}"><span class="sb-name">Seat ${s.seat_number} — ${esc(name)}${warn ? ' <span class="sb-warn" title="Dietary flags on file">⚠</span>' : ''}</span><span class="sb-count">${count}</span></button>`;
+  }).join('');
+  rail.querySelectorAll('[data-seat-pick]').forEach((b) => b.addEventListener('click', () => {
+    $('order-seat').value = b.dataset.seatPick;
+    renderSeatRail();
+  }));
+}
+// Wave 8: live dietary warning banner. Mirrors the server rules so a
+// conflict is unmissable *while the order is being built* — full-width,
+// plain words, item by item. It never blocks or allows anything: the
+// server-side hard stop at Send (with manager override) is unchanged.
+function cartConflicts() {
+  if (!state.party) return [];
+  const out = [];
+  for (const c of state.cart) {
+    const seat = state.party.seats.find((s) => s.id === c.seat_id);
+    const item = state.menu.find((m) => m.id === c.menu_item_id);
+    if (!seat || !item) continue;
+    const dietary = seat.resident_id ? (seat.resident && seat.resident.dietary) : null;
+    const conflicts = ResiView.checkConflicts(dietary, item, state.settings || {});
+    if (conflicts.length) out.push({ seat_number: seat.seat_number, who: seat.resident ? `${seat.resident.first_name} ${seat.resident.last_name}` : (seat.guest_label || 'Guest'), conflicts });
+  }
+  return out;
+}
+function renderConflictBanner() {
+  const banner = $('conflict-banner');
+  if (!banner) return;
+  const blocked = cartConflicts();
+  if (!blocked.length) { banner.hidden = true; banner.innerHTML = ''; return; }
+  banner.hidden = false;
+  banner.innerHTML = `<strong>⛔ Dietary conflict — read before sending</strong><ul>` +
+    blocked.map((b) => b.conflicts.map((c) => `<li>Seat ${b.seat_number} (${esc(b.who)}): ${esc(c.detail)}</li>`).join('')).join('') +
+    `</ul><span>Sending will stop and ask for a manager, exactly as it does today — or remove the item now.</span>`;
+}
 function renderReview() {
   const seatLabel = (id) => { const s = state.party.seats.find((x) => x.id === id); return s ? `Seat ${s.seat_number}` : 'Seat'; };
-  $('order-review').innerHTML = state.cart.length ? state.cart.map((c, i) =>
-    `<div class="seat-chip"><span>${seatLabel(c.seat_id)}: ${esc(c.item_name)} ×${c.quantity}${c.course > 1 ? ` · course ${c.course} (held until fired)` : ''}</span><span><button class="btn small" data-note="${i}">Note</button> <button class="btn small" data-del="${i}">Remove</button></span></div>`).join('')
+  $('order-review').innerHTML = state.cart.length ? state.cart.map((c, i) => {
+    const item = state.menu.find((m) => m.id === c.menu_item_id);
+    const price = item ? money((item.price_cents || 0) * (c.quantity || 1)) : '';
+    return `<div class="ticket-line"><span class="tl-main"><span class="tl-seat">${seatLabel(c.seat_id)}</span> · ${esc(c.item_name)} ×${c.quantity}${c.course > 1 ? ` · course ${c.course} (held)` : ''}<br><span class="muted">${price}</span></span><span><button class="btn small" data-note="${i}">Note</button> <button class="btn small" data-del="${i}">Remove</button></span></div>`;
+  }).join('')
     : '<p class="muted">Nothing added yet. Tap menu items to build the order.</p>';
+  const totalCents = state.cart.reduce((a, c) => { const item = state.menu.find((m) => m.id === c.menu_item_id); return a + (item ? (item.price_cents || 0) * (c.quantity || 1) : 0); }, 0);
+  $('ticket-total').innerHTML = state.cart.length ? `<div class="ticket-total"><span>Ticket total</span><span>${money(totalCents)}</span></div>` : '';
+  renderConflictBanner();
   // Nutrition summary from facility-entered menu values only — and
   // only while the nutrition module is on (Features & Plugins).
   const totals = { calories: 0, sodium_mg: 0, sugar_g: 0, protein_g: 0 };
@@ -365,7 +545,7 @@ function renderReview() {
   $('order-nutrition').textContent = state.cart.length && feat('nutrition_summaries')
     ? `Nutrition (facility-entered values): ${totals.calories} cal · sodium ${totals.sodium_mg} mg · sugar ${totals.sugar_g} g · protein ${totals.protein_g} g${complete ? '' : ' — some items have no values entered, so totals are partial.'}`
     : '';
-  document.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => { state.cart.splice(Number(b.dataset.del), 1); renderReview(); }));
+  document.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => { state.cart.splice(Number(b.dataset.del), 1); renderReview(); renderSeatRail(); }));
   document.querySelectorAll('[data-note]').forEach((b) => b.addEventListener('click', () => {
     const c = state.cart[Number(b.dataset.note)];
     const note = prompt('Special instructions (for example, "sauce on the side"):', c.special_instructions || '');
@@ -386,7 +566,7 @@ $('usual-btn').addEventListener('click', async () => {
     const item = state.menu.find((m) => m.id === f.menu_item_id);
     if (item && !item.is_86d) state.cart.push({ seat_id: seat.id, menu_item_id: item.id, item_name: item.name, quantity: 1, modifiers: '', special_instructions: '' });
   }
-  $('order-error').textContent = ''; renderReview();
+  $('order-error').textContent = ''; renderReview(); renderSeatRail();
 });
 $('repeat-btn').addEventListener('click', async () => {
   const residentId = selectedSeatResidentId();
@@ -398,7 +578,7 @@ $('repeat-btn').addEventListener('click', async () => {
     const item = state.menu.find((m) => m.id === i.menu_item_id);
     if (item && !item.is_86d) state.cart.push({ seat_id: seatId, menu_item_id: item.id, item_name: item.name, quantity: i.quantity || 1, modifiers: i.modifiers || '', special_instructions: i.special_instructions || '' });
   }
-  $('order-error').textContent = ''; renderReview();
+  $('order-error').textContent = ''; renderReview(); renderSeatRail();
 });
 async function sendOrder(override) {
   const payload = { party_id: state.party.id, order_type: $('order-type').value, items: state.cart.map((c) => ({ seat_id: c.seat_id, menu_item_id: c.menu_item_id, quantity: c.quantity, modifiers: c.modifiers, special_instructions: c.special_instructions, course: c.course || 1 })) };
@@ -447,22 +627,42 @@ async function loadKitchen() {
   if ($('kds-venue').value) params.set('venue', $('kds-venue').value);
   const tickets = await api(`/orders?${params.toString()}`).catch(() => []);
   state.kdsTickets = tickets;
-  $('kds-tickets').innerHTML = tickets.length ? tickets.map((o) => {
+  // Wave 8: dark control-room tickets with oversized age, grouped into
+  // station lanes when no single station is chosen — each lane shows
+  // only its own items, the way a real KDS splits the line. Action
+  // buttons ride on the first lane a ticket appears in.
+  const kdsTicket = (o, onlyStation, withActions) => {
     const mins = Math.max(0, Math.round((Date.now() - new Date(o.sent_at)) / 60000));
-    const items = o.items.map((i) => {
+    const shown = onlyStation ? o.items.filter((i) => (i.station || 'kitchen') === onlyStation) : o.items;
+    const items = shown.map((i) => {
       const allergy = i.resident_allergies && i.resident_allergies.length && i.allergen_tags.some((a) => i.resident_allergies.includes(a))
         ? ' <span class="badge allergy">⚠ ALLERGY ITEM</span>' : '';
-      const station = i.station && i.station !== 'kitchen' ? ` <span class="badge station st-${esc(i.station)}">${esc(i.station)}</span>` : '';
+      const station = !onlyStation && i.station && i.station !== 'kitchen' ? ` <span class="badge station st-${esc(i.station)}">${esc(i.station)}</span>` : '';
       return `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${station}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' <span class="badge allergy">HELD — do not fire yet</span>' : ''}` : ''}${allergy}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}${i.dietary_override ? ' <span class="badge allergy">Manager override</span>' : ''}`;
     }).join('<br>');
     const heldCourses = [...new Set(o.items.filter((i) => i.course_status === 'held').map((i) => i.course))];
     const next = o.status === 'sent' ? 'preparing' : o.status === 'preparing' ? 'ready' : null;
-    return `<div class="ticket ${o.age_band}"><strong>${esc(o.table_label || 'Table')}</strong> · Server ${esc(o.server_name || '')}${o.order_type === 'in_room' ? ' · <span class="badge">In-room tray</span>' : ''} · <span class="status">${esc(o.status)}</span> · <span class="age">${mins} min</span><br>${items}<br>` +
-      (next ? `<button class="btn primary small" data-adv="${o.id}:${next}">Mark ${next}</button> ` : '') +
+    const actions = withActions ? (next ? `<button class="btn primary small" data-adv="${o.id}:${next}">Mark ${next}</button> ` : '') +
       heldCourses.map((c) => `<button class="btn small" data-fire="${o.id}:${c}">Fire course ${c}</button> `).join('') +
       (feat('printed_tickets') ? `<button class="btn small" data-print="${o.id}">${icon('print')} Print ticket</button> ` : '') +
-      `<button class="btn small" data-cancel="${o.id}">Cancel</button></div>`;
-  }).join('') : '<p class="muted">No open tickets. New orders will appear here the moment a server sends them.</p>';
+      `<button class="btn small" data-cancel="${o.id}">Cancel</button>` : '';
+    return `<div class="ticket ${o.age_band}"><div class="t-head"><span class="t-table">${esc(o.table_label || 'Table')}</span><span class="age">${mins} min</span><span class="status">${esc(o.status)}</span></div>` +
+      `<div class="muted">Server ${esc(o.server_name || '')}${o.order_type === 'in_room' ? ' · <span class="badge">In-room tray</span>' : ''}</div><div class="t-items">${items}</div>${actions}</div>`;
+  };
+  if (!tickets.length) {
+    $('kds-tickets').innerHTML = '<p class="muted">No open tickets. New orders will appear here the moment a server sends them.</p>';
+  } else if ($('kds-station').value) {
+    $('kds-tickets').innerHTML = tickets.map((o) => kdsTicket(o, null, true)).join('');
+  } else {
+    const stationOrder = ['kitchen', 'grill', 'salad', 'bar', 'dessert'];
+    const lanes = stationOrder
+      .map((st) => ({ st, list: tickets.filter((o) => o.items.some((i) => (i.station || 'kitchen') === st)) }))
+      .filter((l) => l.list.length);
+    const acted = new Set();
+    $('kds-tickets').innerHTML = `<div class="kds-lanes">${lanes.map((l) =>
+      `<section class="kds-lane"><div class="kds-lane-head st-${l.st}">${esc(l.st)}<span class="lane-count">${l.list.length}</span></div>` +
+      l.list.map((o) => { const first = !acted.has(o.id); acted.add(o.id); return kdsTicket(o, l.st, first); }).join('') + '</section>').join('')}</div>`;
+  }
   document.querySelectorAll('[data-adv]').forEach((b) => b.addEventListener('click', () => { const [id, to] = b.dataset.adv.split(':'); advanceStatus(id, to); }));
   document.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.cancel, 'cancelled')));
   document.querySelectorAll('[data-fire]').forEach((b) => b.addEventListener('click', async () => {
@@ -472,7 +672,7 @@ async function loadKitchen() {
   }));
   document.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => printTicket(b.dataset.print)));
   const menu = await api('/menu').catch(() => []);
-  $('kds-86').innerHTML = menu.map((i) => `<button class="btn small ${i.is_86d ? 'danger' : ''}" data-86="${i.id}:${i.is_86d ? '0' : '1'}">${esc(i.name)} (${esc(i.meal_period)})${i.is_86d ? ' — 86’d' : ''}</button>`).join(' ');
+  $('kds-86').innerHTML = menu.map((i) => `<button class="btn small kds-86btn ${i.is_86d ? 'danger' : ''}" data-86="${i.id}:${i.is_86d ? '0' : '1'}">${esc(i.name)} (${esc(i.meal_period)})${i.is_86d ? ' — 86’d' : ''}</button>`).join(' ');
   document.querySelectorAll('[data-86]').forEach((b) => b.addEventListener('click', async () => {
     const [id, val] = b.dataset['86'].split(':');
     await api(`/menu/${id}`, { method: 'PATCH', body: { is_86d: val === '1' } }).catch((e) => alert(e.message));
@@ -526,6 +726,10 @@ async function loadManagerHome() {
       <div class="tile"><div class="tile-head">${icon('clock')} Avg send → ready</div><div class="tile-num">${d.avg_send_to_ready_minutes != null ? `${d.avg_send_to_ready_minutes} min` : '—'}</div><div class="tile-sub">${d.open_tickets} ticket(s) open in the kitchen now</div></div>
       <div class="tile ${alertCount ? 'alert' : ''}"><div class="tile-head">${icon('alert')} Open alerts</div><div class="tile-num">${alertCount}</div><div class="tile-sub">Overrides, locked accounts, residents with no order yet</div></div>
     </div>
+    ${(() => { const dn = ResiView.donutCss(bs); return `<h3>Orders by status — today</h3><div class="charts">
+      <div class="donut-wrap"><div class="donut" style="${dn.css}"><div class="donut-hole"><span class="dh-num">${dn.total}</span><span class="dh-label">orders</span></div></div>
+      <div class="donut-legend">${dn.entries.map(([k, v]) => `<span class="dl-row"><span class="floor-dot" style="background:${(ResiView.STATUS_META[k] || {}).color || '#8a9a8d'}"></span>${esc((ResiView.STATUS_META[k] || {}).label || k)}<b>${v}</b></span>`).join('') || '<span class="muted">No orders yet today</span>'}</div></div>
+      <div>${ResiView.barRowsHtml(bs, esc)}</div></div>`; })()}
     <h3>Needs attention</h3>
     ${(a.locked_accounts || []).length ? a.locked_accounts.map((x) => `<div class="result-row"><div>🔒 <strong>${esc(x.full_name)}</strong> (${esc(x.login_name)}) is locked out after too many failed sign-ins. Reset their password under Staff &amp; roster to unlock.</div></div>`).join('') : ''}
     ${a.dietary_overrides_today ? `<div class="result-row"><div>⛔ ${a.dietary_overrides_today} dietary override(s) today — see the override log under Reports.</div></div>` : ''}
@@ -561,11 +765,9 @@ async function loadFeatures() {
 
 async function loadManagerResidents() {
   const rows = await api('/residents').catch(() => []);
+  await ensureMenuAll();
   $('mtab-residents').innerHTML = `<h2>Residents</h2>` +
-    rows.map((r) => `<div class="result-row"><div><strong>${esc(r.first_name)} ${esc(r.last_name)}</strong> · Apt ${esc(r.apartment_number)}${r.has_photo ? ' · 📷 photo on file' : ''}${celebrationBadges(r)}${dietaryBadges(r)}` +
-      (r.plan ? `<br><span class="muted">Meal plan: ${esc(r.plan.plan_name)} — balance ${esc(r.plan.balance_display)}</span>` : '') +
-      (r.preference_notes ? `<br><span class="muted">Prefers: ${esc(r.preference_notes)}</span>` : '') + `</div>` +
-      `<span><button class="btn small" data-diet="${r.id}">Edit dietary</button> <button class="btn small" data-photo="${r.id}">${r.has_photo ? 'Replace photo' : 'Add photo'}</button>${r.has_photo ? ` <button class="btn small" data-photo-remove="${r.id}">Remove photo</button>` : ''}</span></div>` +
+    rows.map((r) => residentCard(r, `<button class="btn small" data-diet="${r.id}">Edit dietary</button><button class="btn small" data-photo="${r.id}">${r.has_photo ? 'Replace photo' : 'Add photo'}</button>${r.has_photo ? `<button class="btn small" data-photo-remove="${r.id}">Remove photo</button>` : ''}`) +
       `<div class="result-row" id="photo-row-${r.id}" hidden><div><input type="file" id="photo-file-${r.id}" accept="image/*"><label style="font-weight:400"><input type="checkbox" id="photo-consent-${r.id}" style="width:auto"> The resident or their representative has consented to this photo being stored for identity confirmation at the table.</label></div><button class="btn small primary" data-photo-upload="${r.id}">Upload photo</button></div>`).join('') +
     `<h3>Add resident</h3><div class="row"><input id="nr-first" placeholder="First name"><input id="nr-last" placeholder="Last name"><input id="nr-apt" placeholder="Apartment #"></div>
      <div class="row"><input id="nr-pref" placeholder="Preference notes (optional)"><input id="nr-birth" type="date" aria-label="Birth date"></div>
@@ -608,8 +810,11 @@ async function loadManagerResidents() {
 }
 async function loadManagerMenu() {
   const items = await api('/menu').catch(() => []);
-  $('mtab-menu').innerHTML = `<h2>Menu</h2><table class="grid"><tr><th>Item</th><th>Meal</th><th>Category</th><th>Price</th><th>Station</th><th>Plan</th><th>Allergens</th><th>86</th></tr>` +
-    items.map((i) => `<tr><td>${esc(i.name)}</td><td>${esc(i.meal_period)}</td><td>${esc(i.category)}</td><td>${money(i.price_cents)}</td><td>${esc(i.station || 'kitchen')}</td><td>${i.plan_eligible === false ? 'not eligible' : `${i.plan_cost_units != null ? i.plan_cost_units : 1} unit(s)`}</td><td>${esc(i.allergen_tags.join(', '))}</td><td><button class="btn small" data-m86="${i.id}:${i.is_86d ? '0' : '1'}">${i.is_86d ? 'Un-86' : '86 it'}</button></td></tr>`).join('') + '</table>' +
+  const periods = ['breakfast', 'lunch', 'dinner'].filter((p) => items.some((i) => i.meal_period === p));
+  const otherPeriods = [...new Set(items.map((i) => i.meal_period))].filter((p) => !periods.includes(p));
+  const groupHtml = (p) => `<h3 class="menu-group-head">${esc(p)}</h3><div class="menu-admin-grid">` +
+    items.filter((i) => i.meal_period === p).map((i) => `<div class="menu-admin-card ${i.is_86d ? 'is86' : ''}">${miArt(i.category)}<div class="ma-main"><div class="ma-name">${esc(i.name)} · ${money(i.price_cents)}</div><div class="ma-meta">${esc(i.category)} · station ${esc(i.station || 'kitchen')} · ${i.plan_eligible === false ? 'not plan-eligible' : `plan ${i.plan_cost_units != null ? i.plan_cost_units : 1} unit(s)`}${i.allergen_tags.length ? `<br>Contains: ${esc(i.allergen_tags.join(', '))}` : ''}</div></div><button class="btn small" data-m86="${i.id}:${i.is_86d ? '0' : '1'}">${i.is_86d ? 'Un-86' : '86 it'}</button></div>`).join('') + '</div>';
+  $('mtab-menu').innerHTML = `<h2>Menu</h2>` + [...periods, ...otherPeriods].map(groupHtml).join('') +
     `<h3>Add menu item</h3><div class="row"><input id="nm-name" placeholder="Name"><select id="nm-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select><select id="nm-cat"><option>entrée</option><option>starter</option><option>side</option><option>beverage</option><option>alcohol</option><option>dessert</option></select></div>
      <div class="row"><input id="nm-allergens" placeholder="Allergen tags (comma separated)"><input id="nm-flags" placeholder="Nutrition flags: high-sugar, high-sodium…"><select id="nm-texture"><option>regular</option><option>mechanical soft</option><option>pureed</option></select></div>
      <div class="row"><input id="nm-price" type="number" min="0" step="1" placeholder="Price (cents, e.g. 850 = $8.50)"><input id="nm-plancost" type="number" min="0" step="1" placeholder="Plan cost (units, e.g. 1)"><select id="nm-station"><option>kitchen</option><option>grill</option><option>salad</option><option>bar</option><option>dessert</option></select></div>
@@ -780,9 +985,9 @@ $('po-search').addEventListener('input', () => {
     const q = $('po-search').value.trim();
     if (!q) { $('po-results').innerHTML = ''; return; }
     const rows = await api(`/residents?q=${encodeURIComponent(q)}`).catch(() => []);
+    await ensureMenuAll();
     $('po-results').innerHTML = rows.map((r) =>
-      `<div class="result-row"><div><strong>${esc(r.first_name)} ${esc(r.last_name)}</strong> · Apt ${esc(r.apartment_number)}${dietaryBadges(r)}</div>` +
-      `<button class="btn small" data-po-pick="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">Plan for this resident</button></div>`).join('');
+      residentCard(r, `<button class="btn small primary" data-po-pick="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">Plan for this resident</button>`)).join('');
     document.querySelectorAll('[data-po-pick]').forEach((b) => b.addEventListener('click', async () => {
       state.poResident = { id: b.dataset.poPick, name: b.dataset.name };
       state.poCart = [];
@@ -795,8 +1000,7 @@ $('po-search').addEventListener('input', () => {
 });
 async function loadPoMenu() {
   state.poMenu = await api(`/menu?meal_period=${encodeURIComponent($('po-period').value)}`).catch(() => []);
-  $('po-menu').innerHTML = state.poMenu.map((i) =>
-    `<button class="menu-item ${i.is_86d || !i.available ? 'is86' : ''}" data-po-item="${i.id}" ${i.is_86d || !i.available ? 'disabled' : ''}>${esc(i.name)}<small>${esc(i.category)} · ${money(i.price_cents)}${i.allergen_tags.length ? ` · contains: ${esc(i.allergen_tags.join(', '))}` : ''}</small></button>`).join('');
+  $('po-menu').innerHTML = state.poMenu.map((i) => menuItemCard(i, `data-po-item="${i.id}"`)).join('');
   document.querySelectorAll('[data-po-item]').forEach((b) => b.addEventListener('click', () => {
     const item = state.poMenu.find((m) => m.id === b.dataset.poItem);
     state.poCart.push({ menu_item_id: item.id, item_name: item.name, quantity: 1 });
@@ -914,9 +1118,9 @@ $('self-search').addEventListener('input', () => {
     const q = $('self-search').value.trim();
     if (!q) { $('self-results').innerHTML = ''; return; }
     const rows = await api(`/residents?q=${encodeURIComponent(q)}`).catch(() => []);
+    await ensureMenuAll();
     $('self-results').innerHTML = rows.map((r) =>
-      `<div class="result-row"><div><strong>${esc(r.first_name)} ${esc(r.last_name)}</strong> · Apt ${esc(r.apartment_number)}${r.has_photo ? ' · 📷' : ''}${dietaryBadges(r)}</div>` +
-      `<button class="btn small" data-self-pick="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">This is me</button></div>`).join('');
+      residentCard(r, `<button class="btn small primary" data-self-pick="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">This is me</button>`)).join('');
     document.querySelectorAll('[data-self-pick]').forEach((b) => b.addEventListener('click', async () => {
       state.selfResident = { id: b.dataset.selfPick, name: b.dataset.name };
       state.selfCart = [];
@@ -929,8 +1133,7 @@ $('self-search').addEventListener('input', () => {
 });
 async function loadSelfMenu() {
   const items = await api(`/menu?meal_period=${encodeURIComponent($('self-period').value)}`).catch(() => []);
-  $('self-menu').innerHTML = items.map((i) =>
-    `<button class="menu-item ${i.is_86d || !i.available ? 'is86' : ''}" data-self-item="${i.id}" data-name="${esc(i.name)}" ${i.is_86d || !i.available ? 'disabled' : ''}>${esc(i.name)}<small>${esc(i.category)}${i.allergen_tags.length ? ` · contains: ${esc(i.allergen_tags.join(', '))}` : ''}${i.is_86d ? ' · sold out' : ''}</small></button>`).join('');
+  $('self-menu').innerHTML = items.map((i) => menuItemCard(i, `data-self-item="${i.id}" data-name="${esc(i.name)}"`)).join('');
   document.querySelectorAll('[data-self-item]').forEach((b) => b.addEventListener('click', () => {
     state.selfCart.push({ menu_item_id: b.dataset.selfItem, item_name: b.dataset.name, quantity: 1 });
     renderSelfReview();

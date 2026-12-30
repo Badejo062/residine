@@ -17,12 +17,22 @@
   <button id="signout" class="btn ghost" hidden>Sign out</button>
 </header>
 
-<main id="view-login" class="view">
-  <div class="login-hero">
-    <svg class="logo-mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#e7f2ea"/><path d="M11 31a13 9.5 0 0 1 26 0z" fill="#1d3b2a"/><rect x="9" y="32" width="30" height="3" rx="1.5" fill="#1d3b2a"/><circle cx="24" cy="19.5" r="2" fill="#1d3b2a"/><path d="M18.5 14.5c1.4-1.5 1.4-2.8 0-4.3M24 13.5c1.4-1.5 1.4-2.8 0-4.3M29.5 14.5c1.4-1.5 1.4-2.8 0-4.3" stroke="#c8963e" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
-    <h1>ResiDine</h1>
-    <p>Dining orders taken at the table, sent straight to the kitchen.</p>
-  </div>
+<main id="view-login" class="view login-view">
+  <div class="login-split">
+  <aside class="login-brand">
+    <img class="login-art" src="/img/hero-dining.webp" alt="" aria-hidden="true">
+    <div class="login-brand-text">
+      <div class="logo-row"><svg class="logo-mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="rgba(255,255,255,.14)"/><path d="M11 31a13 9.5 0 0 1 26 0z" fill="#fff"/><rect x="9" y="32" width="30" height="3" rx="1.5" fill="#fff"/><circle cx="24" cy="19.5" r="2" fill="#fff"/><path d="M18.5 14.5c1.4-1.5 1.4-2.8 0-4.3M24 13.5c1.4-1.5 1.4-2.8 0-4.3M29.5 14.5c1.4-1.5 1.4-2.8 0-4.3" stroke="#ffd98a" stroke-width="2" fill="none" stroke-linecap="round"/></svg> ResiDine</div>
+      <h1>Dining, taken care of.</h1>
+      <p>Orders taken at the table, checked against every resident's dietary record, and sent straight to the kitchen.</p>
+      <ul class="login-points">
+        <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5 10 18 19.5 6.5"/></svg> Dietary hard stops protect every resident</li>
+        <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.2a2.8 2.8 0 0 0 0 5.6V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.2a2.8 2.8 0 0 0 0-5.6z"/></svg> One tap sends the whole table to the kitchen</li>
+        <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> Live status from sent to served</li>
+      </ul>
+    </div>
+  </aside>
+  <div class="login-form-col">
   <section class="card narrow">
     <div id="setup-box" hidden>
       <h1>First run — create the first manager account</h1>
@@ -50,6 +60,8 @@
     <p class="muted" data-i18n="family_note">Nutrition values are entered by the facility. Items marked "not entered" have no values on file.</p>
     <div id="family-menu"></div>
   </section>
+  </div>
+  </div>
 </main>
 
 <main id="view-server" class="view" hidden>
@@ -62,6 +74,18 @@
   </nav>
 
   <section id="tab-home">
+    <div class="card">
+      <div class="floor-head">
+        <h2>Dining room</h2>
+        <div class="floor-toggle" role="group" aria-label="Floor view style">
+          <button id="floor-view-grid" class="active">Floor</button>
+          <button id="floor-view-list">List</button>
+        </div>
+      </div>
+      <div class="floor-legend" id="floor-legend"></div>
+      <div id="floor-box"><p class="muted">Loading the dining room…</p></div>
+      <div id="floor-detail" class="floor-detail"></div>
+    </div>
     <div class="card"><h2 data-i18n="kitchen_now">Kitchen right now</h2><div id="load-box" class="load">Loading…</div></div>
     <div class="card"><h2 data-i18n="my_orders">My orders today</h2><div id="my-orders"></div></div>
   </section>
@@ -128,25 +152,42 @@
     </div>
     <div class="card" id="order-card" hidden>
       <h2>Order — <span id="order-title"></span></h2>
-      <div id="dietary-summary" class="warn-box"></div>
-      <div class="row">
-        <label>Seat <select id="order-seat"></select></label>
-        <label>Category <select id="order-category"><option value="">All</option><option>entrée</option><option>starter</option><option>side</option><option>beverage</option><option>alcohol</option><option>dessert</option></select></label>
-        <label><span data-i18n="course">Course for next items</span> <select id="order-course"><option value="1">1 — fires now</option><option value="2">2 — held until fired</option><option value="3">3 — held until fired</option></select></label>
-        <label><span data-i18n="order_type">Order type</span> <select id="order-type"><option value="dine_in">Dine-in</option><option value="in_room">In-room / tray</option></select></label>
+      <div id="dietary-summary" class="dietary-banner clear"></div>
+      <div id="conflict-banner" class="conflict-banner" hidden></div>
+      <div class="order-layout">
+        <div class="order-main">
+          <div class="order-toolbar">
+            <label><span data-i18n="course">Course for next items</span> <select id="order-course"><option value="1">1 — fires now</option><option value="2">2 — held until fired</option><option value="3">3 — held until fired</option></select></label>
+            <label><span data-i18n="order_type">Order type</span> <select id="order-type"><option value="dine_in">Dine-in</option><option value="in_room">In-room / tray</option></select></label>
+          </div>
+          <div class="order-actions">
+            <button id="usual-btn" class="btn">★ Order the usual (selected seat)</button>
+            <button id="repeat-btn" class="btn">↻ Same as last time</button>
+            <button id="voice-btn" class="btn">🎙 <span data-i18n="voice">Voice note / repeat</span></button>
+          </div>
+          <p id="voice-msg" class="muted"></p>
+          <div class="order-body">
+            <nav id="cat-rail" class="cat-rail" aria-label="Menu categories"></nav>
+            <div id="menu-grid" class="menu-grid"></div>
+          </div>
+        </div>
+        <aside class="order-side">
+          <div class="side-box">
+            <h3>Seats</h3>
+            <div id="seat-rail" class="seat-rail"></div>
+          </div>
+          <div class="side-box ticket-panel">
+            <h3 data-i18n="review">Ticket</h3>
+            <div id="order-review"></div>
+            <div id="ticket-total"></div>
+            <div id="order-nutrition" class="muted"></div>
+            <button id="order-send" class="btn primary big" data-i18n="send">Send whole order to kitchen</button>
+            <p id="order-error" class="error" role="alert"></p>
+          </div>
+        </aside>
       </div>
-      <div class="row">
-        <button id="usual-btn" class="btn">★ Order the usual (selected seat)</button>
-        <button id="repeat-btn" class="btn">↻ Same as last time</button>
-        <button id="voice-btn" class="btn">🎙 <span data-i18n="voice">Voice note / repeat</span></button>
-      </div>
-      <p id="voice-msg" class="muted"></p>
-      <div id="menu-grid" class="menu-grid"></div>
-      <h3 data-i18n="review">Review</h3>
-      <div id="order-review"></div>
-      <div id="order-nutrition" class="muted"></div>
-      <button id="order-send" class="btn primary big" data-i18n="send">Send whole order to kitchen</button>
-      <p id="order-error" class="error" role="alert"></p>
+      <select id="order-seat" hidden aria-hidden="true" tabindex="-1"></select>
+      <select id="order-category" hidden aria-hidden="true" tabindex="-1"><option value="">All</option><option>entrée</option><option>starter</option><option>side</option><option>beverage</option><option>alcohol</option><option>dessert</option></select>
     </div>
   </section>
 
@@ -232,6 +273,7 @@
   </div>
 </div>
 
+<script src="/viewkit.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

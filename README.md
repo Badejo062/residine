@@ -47,12 +47,14 @@ Same standalone ownership pattern as the Northbridge Bank app:
 
 **Backlog items built in the same pass:** resident photo on the profile with recorded consent (B-05; manager-only upload, see the photo-handling note in `docs/ARCHITECTURE.md`), in-room/tray delivery order type with its own delivery status flow (B-06), Spanish staff-screen toggle (B-08; static screen text), end-of-shift handover notes (B-09), nutrition summaries from facility-entered values only, kitchen station routing filters, a printed ticket fallback, and multi-venue support (dining room, bistro, café, in-room). Wave 1 backlog: guest seats (B-01), kitchen 86 board (B-02), missed-meal alert (B-03), birthday/anniversary flags (B-04), preference notes (B-07).
 
+**Wave 8:** The design upgrade wave — every screen taken to the benchmark's presentation standard, screen by screen (patterns only; no vendor branding, copy, or imagery — all artwork is original: drawn SVG category tiles and four illustrations generated for this project under `public/img/`). Split-screen sign-in; a visual **dining-room floor view** as the server home centerpiece (live table state cards, tap to start or open a table, list-view toggle) fed by a light, additive `GET /orders?scope=floor` feed with no resident names; resident **profile cards** with "the usual" visible; order entry rebuilt with a category rail, visual item cards, a per-seat rail, a running ticket panel, and a full-width dietary-conflict warning banner that mirrors the server rules while building (the server hard stop at Send is unchanged); a dark control-room kitchen display with station lanes and oversized ages; real-data charts on the manager home (status donut and bars from the dashboard endpoint's counts); menu management grouped by period as visual cards; and a full-screen menu board with per-period illustrations and a spotlighted now-serving period. Pure rendering helpers live in `public/viewkit.js`, shared by the browser and the test suite. The database schema is unchanged; the service-worker cache is `residine-shell-v7`.
+
 ## Folder
 
 ```
 residine-standalone/
   README.md          (this file)
-  public/            (tablet-first frontend: server, kitchen, manager views)
+  public/            (tablet-first frontend: server, kitchen, manager views; viewkit.js shared render helpers; img/ original illustrations)
   lib/               (API application, dietary rules, auth, order flow, stores, demo seed)
   netlify/functions/ (API entry point)
   supabase/          (schema.sql with explicit service_role grants)

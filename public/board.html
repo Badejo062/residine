@@ -6,14 +6,20 @@
 <title>ResiDine — Today's Menu</title>
 <link rel="stylesheet" href="/styles.css">
 <link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#1d3b2a">
+<meta name="theme-color" content="#173d27">
 </head>
 <body class="board">
 <div class="board-wrap">
-  <header class="board-head">
-    <svg class="logo-mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="rgba(255,255,255,.14)"/><path d="M11 31a13 9.5 0 0 1 26 0z" fill="#fff"/><rect x="9" y="32" width="30" height="3" rx="1.5" fill="#fff"/><circle cx="24" cy="19.5" r="2" fill="#fff"/><path d="M18.5 14.5c1.4-1.5 1.4-2.8 0-4.3M24 13.5c1.4-1.5 1.4-2.8 0-4.3M29.5 14.5c1.4-1.5 1.4-2.8 0-4.3" stroke="#ffd98a" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
-    <h1 id="board-facility">Today's Menu</h1>
-    <div class="board-date" id="board-date"></div>
+  <header class="board-hero">
+    <img id="board-hero-img" src="/img/period-dinner.webp" alt="" aria-hidden="true">
+    <div class="board-hero-text">
+      <svg class="logo-mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="rgba(255,255,255,.14)"/><path d="M11 31a13 9.5 0 0 1 26 0z" fill="#fff"/><rect x="9" y="32" width="30" height="3" rx="1.5" fill="#fff"/><circle cx="24" cy="19.5" r="2" fill="#fff"/><path d="M18.5 14.5c1.4-1.5 1.4-2.8 0-4.3M24 13.5c1.4-1.5 1.4-2.8 0-4.3M29.5 14.5c1.4-1.5 1.4-2.8 0-4.3" stroke="#ffd98a" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+      <div>
+        <h1 id="board-facility">Today's Menu</h1>
+        <div class="board-now" id="board-now"></div>
+      </div>
+      <div class="board-date" id="board-date"></div>
+    </div>
   </header>
   <div id="board-demo" class="demo-banner" hidden>Demo data — fictional menus for demonstration only.</div>
   <main class="board-periods" id="board-periods">
