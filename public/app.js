@@ -32,6 +32,48 @@ async function api(path, options = {}) {
   return data;
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+// Wave 7: inline SVG icon set for the main actions (stroke icons, no
+// external assets, inherit currentColor).
+const ICONS = {
+  orders: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  covers: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19"/><path d="M16 5.4a3.2 3.2 0 0 1 0 5.9M17.8 14.9c1.6.7 2.5 2 2.8 4.1"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  alert: '<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".4" fill="currentColor"/>',
+  ticket: '<path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.2a2.8 2.8 0 0 0 0 5.6V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.2a2.8 2.8 0 0 0 0-5.6z"/><path d="M13 6v2M13 11v2M13 16v2"/>',
+  print: '<path d="M7 8V4h10v4"/><rect x="4" y="8" width="16" height="8" rx="2"/><path d="M7 13h10v7H7z"/>',
+  send: '<path d="M21 3 10.5 13.5"/><path d="M21 3 14 21l-3.5-7.5L3 10z"/>',
+  board: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7 9h6M7 12.5h10"/>',
+  puzzle: '<path d="M10 4a2.5 2.5 0 0 1 5 0v1h4a1 1 0 0 1 1 1v4h-1a2.5 2.5 0 0 0 0 5h1v4a1 1 0 0 1-1 1h-4v-1a2.5 2.5 0 0 0-5 0v1H6a1 1 0 0 1-1-1v-4h1a2.5 2.5 0 0 0 0-5H5V6a1 1 0 0 1 1-1h4z"/>',
+  check: '<path d="M4.5 12.5 10 18 19.5 6.5"/>',
+};
+function icon(name) {
+  return `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+// Wave 7: optional-module state, delivered by GET /settings (the server
+// expands it to booleans). Interface modules remove their controls when
+// off; server modules are refused by the API as well.
+function feat(id) {
+  return !state.settings || !state.settings.features || state.settings.features[id] !== false;
+}
+function applyFeatures() {
+  const voiceBtn = $('voice-btn'); if (voiceBtn) voiceBtn.style.display = feat('voice_ordering') ? '' : 'none';
+  const langBtn = $('lang-toggle'); if (langBtn) langBtn.style.display = feat('spanish_toggle') ? '' : 'none';
+  if (!feat('spanish_toggle') && state.lang !== 'en') { state.lang = 'en'; localStorage.setItem('rd-lang', 'en'); applyLang(); }
+  const stationLabel = $('kds-station-label'); if (stationLabel) stationLabel.style.display = feat('station_routing') ? '' : 'none';
+  const typeSel = $('order-type');
+  if (typeSel) { const opt = typeSel.querySelector('option[value="in_room"]'); if (opt) opt.hidden = !feat('in_room_delivery'); if (!feat('in_room_delivery')) typeSel.value = 'dine_in'; }
+  const selfMode = $('self-mode');
+  if (selfMode) { const opt = selfMode.querySelector('option[value="in_room"]'); if (opt) opt.hidden = !feat('in_room_delivery'); if (!feat('in_room_delivery')) selfMode.value = 'kiosk'; }
+  const selfOff = $('self-disabled');
+  if (selfOff) {
+    const off = !feat('self_order_kiosk');
+    selfOff.hidden = !off;
+    for (const id of ['self-search', 'self-results', 'self-builder']) { const el = $(id); if (el) el.style.display = off ? 'none' : ''; }
+    const row = document.querySelector('#view-self .row'); if (row) row.style.display = off ? 'none' : '';
+    const note = document.querySelector('#view-self [data-i18n="self_note"]'); if (note) note.style.display = off ? 'none' : '';
+  }
+}
 function celebrationBadges(r) {
   let out = '';
   if (r.celebration && r.celebration.birthday_today) out += ' <span class="badge party">🎂 Birthday today</span>';
@@ -71,9 +113,10 @@ function showApp() {
   $('view-kitchen').hidden = state.me.role !== 'kitchen' && state.me.role !== 'manager';
   $('view-manager').hidden = state.me.role !== 'manager';
   $('view-self').hidden = state.me.role !== 'kiosk';
+  applyFeatures();
   if (state.me.role === 'server' || state.me.role === 'manager') { loadServerHome(); loadTables(); }
   if (state.me.role === 'kitchen' || state.me.role === 'manager') loadKitchen();
-  if (state.me.role === 'manager') loadManagerResidents();
+  if (state.me.role === 'manager') loadManagerHome();
 }
 $('login-btn').addEventListener('click', async () => {
   $('login-error').textContent = '';
@@ -126,13 +169,15 @@ document.querySelectorAll('#view-server .tab').forEach((t) => t.addEventListener
 }));
 document.querySelectorAll('#view-manager .tab').forEach((t) => t.addEventListener('click', () => {
   document.querySelectorAll('#view-manager .tab').forEach((x) => x.classList.toggle('active', x === t));
-  for (const name of ['residents', 'menu', 'staff', 'plans', 'preorders', 'reports', 'settings']) $(`mtab-${name}`).hidden = name !== t.dataset.mtab;
+  for (const name of ['home', 'residents', 'menu', 'staff', 'plans', 'preorders', 'reports', 'features', 'settings']) $(`mtab-${name}`).hidden = name !== t.dataset.mtab;
+  if (t.dataset.mtab === 'home') loadManagerHome();
   if (t.dataset.mtab === 'residents') loadManagerResidents();
   if (t.dataset.mtab === 'menu') loadManagerMenu();
   if (t.dataset.mtab === 'staff') loadManagerStaff();
   if (t.dataset.mtab === 'plans') loadPlans();
   if (t.dataset.mtab === 'preorders') loadManagerPreorders();
   if (t.dataset.mtab === 'reports') loadReports();
+  if (t.dataset.mtab === 'features') loadFeatures();
   if (t.dataset.mtab === 'settings') loadSettingsTab();
 }));
 $('lang-toggle').addEventListener('click', () => {
@@ -307,7 +352,8 @@ function renderReview() {
   $('order-review').innerHTML = state.cart.length ? state.cart.map((c, i) =>
     `<div class="seat-chip"><span>${seatLabel(c.seat_id)}: ${esc(c.item_name)} ×${c.quantity}${c.course > 1 ? ` · course ${c.course} (held until fired)` : ''}</span><span><button class="btn small" data-note="${i}">Note</button> <button class="btn small" data-del="${i}">Remove</button></span></div>`).join('')
     : '<p class="muted">Nothing added yet. Tap menu items to build the order.</p>';
-  // Nutrition summary from facility-entered menu values only.
+  // Nutrition summary from facility-entered menu values only — and
+  // only while the nutrition module is on (Features & Plugins).
   const totals = { calories: 0, sodium_mg: 0, sugar_g: 0, protein_g: 0 };
   let complete = state.cart.length > 0;
   for (const c of state.cart) {
@@ -316,7 +362,7 @@ function renderReview() {
     if (!Object.keys(n).length) complete = false;
     for (const k of Object.keys(totals)) totals[k] += (n[k] || 0) * (c.quantity || 1);
   }
-  $('order-nutrition').textContent = state.cart.length
+  $('order-nutrition').textContent = state.cart.length && feat('nutrition_summaries')
     ? `Nutrition (facility-entered values): ${totals.calories} cal · sodium ${totals.sodium_mg} mg · sugar ${totals.sugar_g} g · protein ${totals.protein_g} g${complete ? '' : ' — some items have no values entered, so totals are partial.'}`
     : '';
   document.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => { state.cart.splice(Number(b.dataset.del), 1); renderReview(); }));
@@ -406,14 +452,15 @@ async function loadKitchen() {
     const items = o.items.map((i) => {
       const allergy = i.resident_allergies && i.resident_allergies.length && i.allergen_tags.some((a) => i.resident_allergies.includes(a))
         ? ' <span class="badge allergy">⚠ ALLERGY ITEM</span>' : '';
-      return `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' <span class="badge allergy">HELD — do not fire yet</span>' : ''}` : ''}${allergy}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}${i.dietary_override ? ' <span class="badge allergy">Manager override</span>' : ''}`;
+      const station = i.station && i.station !== 'kitchen' ? ` <span class="badge station st-${esc(i.station)}">${esc(i.station)}</span>` : '';
+      return `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${station}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' <span class="badge allergy">HELD — do not fire yet</span>' : ''}` : ''}${allergy}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}${i.dietary_override ? ' <span class="badge allergy">Manager override</span>' : ''}`;
     }).join('<br>');
     const heldCourses = [...new Set(o.items.filter((i) => i.course_status === 'held').map((i) => i.course))];
     const next = o.status === 'sent' ? 'preparing' : o.status === 'preparing' ? 'ready' : null;
     return `<div class="ticket ${o.age_band}"><strong>${esc(o.table_label || 'Table')}</strong> · Server ${esc(o.server_name || '')}${o.order_type === 'in_room' ? ' · <span class="badge">In-room tray</span>' : ''} · <span class="status">${esc(o.status)}</span> · <span class="age">${mins} min</span><br>${items}<br>` +
       (next ? `<button class="btn primary small" data-adv="${o.id}:${next}">Mark ${next}</button> ` : '') +
       heldCourses.map((c) => `<button class="btn small" data-fire="${o.id}:${c}">Fire course ${c}</button> `).join('') +
-      `<button class="btn small" data-print="${o.id}">🖨 Print ticket</button> ` +
+      (feat('printed_tickets') ? `<button class="btn small" data-print="${o.id}">${icon('print')} Print ticket</button> ` : '') +
       `<button class="btn small" data-cancel="${o.id}">Cancel</button></div>`;
   }).join('') : '<p class="muted">No open tickets. New orders will appear here the moment a server sends them.</p>';
   document.querySelectorAll('[data-adv]').forEach((b) => b.addEventListener('click', () => { const [id, to] = b.dataset.adv.split(':'); advanceStatus(id, to); }));
@@ -435,19 +482,83 @@ async function loadKitchen() {
 setInterval(() => { if (state.me && !$('view-kitchen').hidden) loadKitchen(); }, 15000);
 $('kds-station').addEventListener('change', loadKitchen);
 $('kds-venue').addEventListener('change', loadKitchen);
-// Printed ticket fallback: a plain, print-friendly copy of one ticket in
-// a new window (the facility's choice — plan checklist, kitchen section).
+// Printed ticket fallback (upgraded in Wave 7): a print-styled copy of
+// one ticket in a new window — allergen banner first, items grouped by
+// station, course and seat on every line (the facility's choice — plan
+// checklist, kitchen section).
 function printTicket(orderId) {
   const o = state.kdsTickets.find((t) => t.id === orderId);
   if (!o) return;
-  const w = window.open('', '_blank', 'width=420,height=640');
+  const w = window.open('', '_blank', 'width=460,height=680');
   if (!w) { alert('Pop-ups are blocked; allow them to print a ticket.'); return; }
-  const rows = o.items.map((i) => `<tr><td>${i.seat_number}</td><td>${esc(i.resident_name || i.guest_label || 'Guest')}</td><td>${i.quantity}× ${esc(i.item_name)}${i.course > 1 ? ` (course ${i.course}${i.course_status === 'held' ? ', HELD' : ''})` : ''}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — ${esc(i.special_instructions)}` : ''}</td></tr>`).join('');
-  w.document.write(`<!DOCTYPE html><html><head><title>Ticket — ${esc(o.table_label || 'Table')}</title><style>body{font-family:monospace;font-size:15px;margin:16px}table{border-collapse:collapse;width:100%}td{border-bottom:1px dashed #999;padding:4px 2px;vertical-align:top}h1{font-size:19px}</style></head><body><h1>${esc(o.table_label || 'Table')} — ${esc(o.meal_period || '')}</h1><p>Server: ${esc(o.server_name || '')} · Status: ${esc(o.status)} · Sent: ${esc(new Date(o.sent_at).toLocaleTimeString())}${o.order_type === 'in_room' ? ' · IN-ROOM TRAY' : ''}</p><table>${rows}</table><p>Printed ticket — the kitchen display remains the live record.</p><script>window.onload=()=>window.print()<\/script></body></html>`);
+  const isAllergyItem = (i) => i.resident_allergies && i.resident_allergies.length && i.allergen_tags.some((a) => i.resident_allergies.includes(a));
+  const allergyItems = o.items.filter(isAllergyItem);
+  const banner = allergyItems.length
+    ? `<div class="allergen-banner">⚠ ALLERGEN ON THIS TICKET<br>${allergyItems.map((i) => `Seat ${i.seat_number} (${esc(i.resident_name || 'Guest')}): ${esc(i.item_name)} — allergen: ${esc(i.allergen_tags.filter((a) => i.resident_allergies.includes(a)).join(', '))}`).join('<br>')}</div>`
+    : '';
+  const stations = [...new Set(o.items.map((i) => i.station || 'kitchen'))];
+  const sections = stations.map((st) => {
+    const rows = o.items.filter((i) => (i.station || 'kitchen') === st).map((i) =>
+      `<tr><td class="c-seat">${i.seat_number}</td><td class="c-who">${esc(i.resident_name || i.guest_label || 'Guest')}</td><td>${i.quantity}× <strong>${esc(i.item_name)}</strong>${isAllergyItem(i) ? ' <span class="flag">⚠ ALLERGEN</span>' : ''}${i.dietary_override ? ' <span class="flag">MANAGER OVERRIDE</span>' : ''}<br><span class="sub">Course ${i.course || 1}${i.course_status === 'held' ? ' — HELD, do not fire yet' : ''}${i.modifiers ? ` · ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` · “${esc(i.special_instructions)}”` : ''}</span></td></tr>`).join('');
+    return `<h2 class="station-h">${esc(st)}</h2><table>${rows}</table>`;
+  }).join('');
+  const css = `@page{margin:10mm}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#000;margin:0}h1{font-size:21px;margin:0 0 2px}.meta{font-size:13px;margin:0 0 10px}.allergen-banner{border:3px solid #000;background:#eee;font-weight:700;font-size:15px;padding:8px 10px;margin:0 0 12px;line-height:1.5}.station-h{font-size:13px;text-transform:uppercase;letter-spacing:.12em;border-bottom:2px solid #000;padding-bottom:2px;margin:14px 0 4px}table{border-collapse:collapse;width:100%}td{border-bottom:1px dashed #999;padding:5px 4px;vertical-align:top}.c-seat{width:34px;font-weight:700;font-size:16px}.c-who{width:110px}.flag{font-weight:800}.sub{font-size:12.5px}.foot{margin-top:14px;font-size:12px}`;
+  w.document.write(`<!DOCTYPE html><html><head><title>Ticket — ${esc(o.table_label || 'Table')}</title><style>${css}</style></head><body><h1>${esc(o.table_label || 'Table')} — ${esc(o.meal_period || '')}</h1><p class="meta">Server: ${esc(o.server_name || '')} · Status: ${esc(o.status)} · Sent: ${esc(new Date(o.sent_at).toLocaleTimeString())}${o.order_type === 'in_room' ? ' · IN-ROOM TRAY' : ''}</p>${banner}${sections}<p class="foot">Printed ticket — the kitchen display remains the live record.</p><script>window.onload=()=>window.print()<\/script></body></html>`);
   w.document.close();
 }
 
 // ---------------- Manager ----------------
+// Wave 7: manager home — tiles computed by GET /reports/dashboard from
+// today's real order, audit, and staff rows. Nothing here is estimated.
+async function loadManagerHome() {
+  const box = $('mtab-home');
+  const d = await api('/reports/dashboard').catch(() => null);
+  if (!d) { box.innerHTML = '<h2>Today at a glance</h2><p class="muted">Dashboard unavailable.</p>'; return; }
+  const bs = d.by_status || {};
+  const statusLine = ['sent', 'preparing', 'ready', 'served', 'out_for_delivery', 'delivered', 'cancelled']
+    .filter((s) => bs[s]).map((s) => `${bs[s]} ${s.replace(/_/g, ' ')}`).join(' · ') || 'No orders yet today';
+  const a = d.alerts || {};
+  const alertCount = (a.dietary_overrides_today || 0) + (a.locked_accounts || []).length + (a.residents_without_order_today || []).length;
+  box.innerHTML = `<h2>Today at a glance — ${esc(d.date)}</h2>
+    <div class="tiles">
+      <div class="tile"><div class="tile-head">${icon('orders')} Orders today</div><div class="tile-num">${d.total_orders}</div><div class="tile-sub">${esc(statusLine)}</div></div>
+      <div class="tile"><div class="tile-head">${icon('covers')} Covers served</div><div class="tile-num">${d.covers_served}</div><div class="tile-sub">Seats with items on orders served or delivered</div></div>
+      <div class="tile"><div class="tile-head">${icon('clock')} Avg send → ready</div><div class="tile-num">${d.avg_send_to_ready_minutes != null ? `${d.avg_send_to_ready_minutes} min` : '—'}</div><div class="tile-sub">${d.open_tickets} ticket(s) open in the kitchen now</div></div>
+      <div class="tile ${alertCount ? 'alert' : ''}"><div class="tile-head">${icon('alert')} Open alerts</div><div class="tile-num">${alertCount}</div><div class="tile-sub">Overrides, locked accounts, residents with no order yet</div></div>
+    </div>
+    <h3>Needs attention</h3>
+    ${(a.locked_accounts || []).length ? a.locked_accounts.map((x) => `<div class="result-row"><div>🔒 <strong>${esc(x.full_name)}</strong> (${esc(x.login_name)}) is locked out after too many failed sign-ins. Reset their password under Staff &amp; roster to unlock.</div></div>`).join('') : ''}
+    ${a.dietary_overrides_today ? `<div class="result-row"><div>⛔ ${a.dietary_overrides_today} dietary override(s) today — see the override log under Reports.</div></div>` : ''}
+    ${(a.residents_without_order_today || []).length ? `<div class="result-row"><div>🍽️ No order yet today for: ${a.residents_without_order_today.map((r) => `${esc(r.name)} (Apt ${esc(r.apartment_number)})`).join(', ')} — worth a check-in at the next meal.</div></div>` : '<div class="result-row"><div>Every resident has an order today.</div></div>'}
+    <p><button class="btn" id="dash-refresh">${icon('check')} Refresh</button> <a class="btn" href="/board.html" target="_blank" rel="noopener">${icon('board')} Open the dining-room menu board</a></p>`;
+  $('dash-refresh').addEventListener('click', loadManagerHome);
+}
+
+// Wave 7: Features & Plugins — every row is a module that really exists
+// in this app; the switch writes the facility setting and the app
+// honors it (server modules are refused by the API; interface modules
+// lose their controls). See lib/features.js.
+async function loadFeatures() {
+  const box = $('mtab-features');
+  const data = await api('/features').catch(() => null);
+  if (!data) { box.innerHTML = '<h2>Features &amp; Plugins</h2><p class="muted">Feature list unavailable.</p>'; return; }
+  box.innerHTML = `<h2>Features &amp; Plugins</h2>
+    <p class="muted">Optional modules in this ResiDine. Turning a module off takes effect immediately — server-enforced modules are refused by the API itself, and interface modules lose their on-screen controls. Nothing on this list is decorative.</p>` +
+    data.features.map((f) => `<div class="feature-row"><div class="f-main"><div class="f-name">${icon('puzzle')} ${esc(f.name)}</div>
+      <div class="muted">${esc(f.description)}</div>
+      <div><span class="badge">${f.enforcement === 'server' ? 'Enforced by the server' : 'Interface feature'}</span> ${f.id === 'menu_board' ? '<a href="/board.html" target="_blank" rel="noopener">Open the board</a>' : ''}</div></div>
+      <label class="switch" title="Turn ${esc(f.name)} on or off"><input type="checkbox" data-feature="${esc(f.id)}" ${f.enabled ? 'checked' : ''}><span class="track"></span></label></div>`).join('') +
+    `<p id="feat-msg" class="muted"></p>`;
+  box.querySelectorAll('[data-feature]').forEach((input) => input.addEventListener('change', async () => {
+    const id = input.dataset.feature;
+    try {
+      state.settings = await api('/settings', { method: 'PATCH', body: { features: { [id]: input.checked } } });
+      $('feat-msg').textContent = `${id} is now ${input.checked ? 'on' : 'off'}.`;
+      applyFeatures();
+    } catch (e) { $('feat-msg').textContent = e.message; input.checked = !input.checked; }
+  }));
+}
+
 async function loadManagerResidents() {
   const rows = await api('/residents').catch(() => []);
   $('mtab-residents').innerHTML = `<h2>Residents</h2>` +
@@ -584,13 +695,21 @@ async function loadReports() {
 }
 async function loadSettingsTab() {
   const s = await api('/settings');
+  state.settings = s;
+  const attempts = s.login_attempts || 5;
+  const options = [3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<option value="${n}" ${n === attempts ? 'selected' : ''}>${n} attempts</option>`).join('');
   $('mtab-settings').innerHTML = `<h2>Facility settings</h2>
     <p><strong>${esc(s.facility_name || '')}</strong></p>
     <label><input type="checkbox" id="set-alcohol" style="width:auto" ${s.alcohol_enabled ? 'checked' : ''}> Alcohol service enabled (facility policy)</label>
+    <h3>Sign-in lockout</h3>
+    <p class="muted">How many wrong passwords in a row lock a staff account, so staff are not sent back to a manager over a simple typo. A locked account stays locked for ${s.lockout_minutes || 15} minutes, or until a manager resets its password under Staff &amp; roster. Changes take effect immediately.</p>
+    <label>Failed sign-in attempts before lockout <select id="set-attempts">${options}</select></label>
     <button class="btn primary" id="set-save">Save</button> <span id="set-msg" class="muted"></span>`;
   $('set-save').addEventListener('click', async () => {
-    await api('/settings', { method: 'PATCH', body: { alcohol_enabled: $('set-alcohol').checked } });
-    $('set-msg').textContent = 'Saved.';
+    try {
+      state.settings = await api('/settings', { method: 'PATCH', body: { alcohol_enabled: $('set-alcohol').checked, login_attempts: Number($('set-attempts').value) } });
+      $('set-msg').textContent = 'Saved.';
+    } catch (e) { $('set-msg').textContent = e.message; }
   });
 }
 
@@ -606,7 +725,8 @@ $('family-btn').addEventListener('click', async () => {
     $('family-menu').innerHTML = Object.entries(byPeriod).map(([period, items]) =>
       `<h3 style="text-transform:capitalize">${esc(period)}</h3>` + items.map((i) => {
         const n = i.nutrition || {};
-        const nut = Object.keys(n).length ? `${n.calories != null ? `${n.calories} cal` : ''}${n.sodium_mg != null ? ` · sodium ${n.sodium_mg} mg` : ''}${n.sugar_g != null ? ` · sugar ${n.sugar_g} g` : ''}${n.protein_g != null ? ` · protein ${n.protein_g} g` : ''}` : 'Nutrition: not entered';
+        const nut = data.nutrition_enabled === false ? 'Nutrition display is turned off'
+          : Object.keys(n).length ? `${n.calories != null ? `${n.calories} cal` : ''}${n.sodium_mg != null ? ` · sodium ${n.sodium_mg} mg` : ''}${n.sugar_g != null ? ` · sugar ${n.sugar_g} g` : ''}${n.protein_g != null ? ` · protein ${n.protein_g} g` : ''}` : 'Nutrition: not entered';
         return `<div class="result-row"><div><strong>${esc(i.name)}</strong> <span class="muted">(${esc(i.category)})</span>${i.is_86d ? ' <span class="badge allergy">Sold out today</span>' : ''}<br><span class="muted">${esc(i.description || '')}</span><br><span class="muted">${esc(nut)}${i.allergen_tags.length ? ` · Contains: ${esc(i.allergen_tags.join(', '))}` : ''}</span></div></div>`;
       }).join('')).join('') || '<p class="muted">No menu published yet.</p>';
   } catch (e) { $('family-menu').innerHTML = `<p class="error">${esc(e.message)}</p>`; }

@@ -1,6 +1,6 @@
 # ResiDine
 
-**Scope Statement — Waves 1–6**
+**Scope Statement — Waves 1–7**
 
 Tope Badejo
 
@@ -14,7 +14,7 @@ December 29, 2026
 
 ## In Scope — Wave 1
 
-**Accounts and access (RD-101).** Individual staff accounts created by a manager; scrypt-hashed passwords; server-side sessions in HTTP-only cookies; login lockout after five failed attempts (15 minutes); roles — server, kitchen, manager — enforced on every API call; the first manager account is created through a one-time setup that closes permanently once any account exists.
+**Accounts and access (RD-101).** Individual staff accounts created by a manager; scrypt-hashed passwords; server-side sessions in HTTP-only cookies; login lockout after a manager-configured number of failed attempts (3–10, default five; the lock lasts 15 minutes — see Wave 7); roles — server, kitchen, manager — enforced on every API call; the first manager account is created through a one-time setup that closes permanently once any account exists.
 
 **Resident directory and dietary profiles (RD-102).** Residents with apartment number, care notes, preference notes, and birthday/anniversary dates; lookup by first name, last name, or apartment number; one dietary profile per resident (diet type, texture, allergies, alcohol permission); celebration badges on the resident's day; all dietary changes audit-logged.
 
@@ -42,6 +42,10 @@ December 29, 2026
 
 **Integrations (RD-116, Wave 6).** Billing/accounting export: a CSV of orders and charges generated from manager reports. EHR/ADT integration: an interface layer and status report only — the status is "not connected," and a live connection is out of scope until a real facility partner provides interface credentials and a data agreement and a separate compliance review is completed. No EHR behavior is simulated.
 
+## In Scope — Wave 7 (built December 29, 2026)
+
+**Interface, dashboard, menu board, plugins, and sign-in settings (RD-117).** A token-based design system across all screens (design tokens, gradients, an inline-SVG icon set for the main actions, larger tablet touch targets, transitions), a branded sign-in screen, and kitchen-display polish (clearer ticket-age escalation and a color chip per station). A manager home dashboard whose tiles — orders today by status, covers served, average send-to-ready, and open alerts (dietary overrides today, currently locked staff accounts, residents with no order yet today) — are computed from the day's real rows. A read-only dining-room menu board (`/board.html`, backed by `GET /public/menu-board`) showing today's menu by meal period with auto-refresh, carrying menu data only under the same privacy rule as the family menu page. A manager **Features & Plugins** panel covering the eight optional modules that exist in the application — voice-assisted ordering, the Spanish toggle, nutrition summaries, kitchen station routing, in-room delivery, resident self-ordering, the menu board, and printed tickets — with each module's on/off state stored in facility settings and honored wherever the module appears: modules visible to the server are refused by the API when off (self-orders answer 403, the menu board route 404, in-room orders 403, the station filter is ignored, nutrition values are withheld from responses), and interface modules lose their on-screen controls. A manager-controlled **failed-login attempts** setting (a whole number from 3 to 10, default 5; the 15-minute lockout length is displayed alongside it) stored in facility settings and read by the login route on every attempt, so a change takes effect without a restart; only a manager can change it. A print-styled kitchen ticket: allergen banner first, items grouped by station, course and seat on every line.
+
 ## Out of Scope
 
 - A live EHR/ADT connection (see above; partner-dependent).
@@ -50,7 +54,7 @@ December 29, 2026
 
 ## Acceptance
 
-Each wave is accepted when the automated suite passes in full for its scope and, after deployment, its flows are verified on the live system. The combined suite at the Waves 1–6 build stands at 50 tests passing, 0 skipped, covering the Wave 1 end-to-end flow (manager creates a server → server signs in → lookup by apartment → party of six → deliberate allergy conflict stopped → manager override recorded → Send → kitchen advances to Ready → server marks Served → figures appear in the report) plus plan deduction, overage blocking, cancellation refunds, the pre-order lifecycle through release, coursing, split-check settlement, self-order hard stops, the in-room delivery flow, photo consent rules, handover notes, station/venue filters, and the CSV export and EHR status honesty checks.
+Each wave is accepted when the automated suite passes in full for its scope and, after deployment, its flows are verified on the live system. The combined suite at the Wave 7 build stands at 70 tests passing, 0 skipped, covering the Wave 1 end-to-end flow (manager creates a server → server signs in → lookup by apartment → party of six → deliberate allergy conflict stopped → manager override recorded → Send → kitchen advances to Ready → server marks Served → figures appear in the report) plus plan deduction, overage blocking, cancellation refunds, the pre-order lifecycle through release, coursing, split-check settlement, self-order hard stops, the in-room delivery flow, photo consent rules, handover notes, station/venue filters, and the CSV export and EHR status honesty checks. The Wave 7 additions cover the feature-state defaults and validation, the features board's manager-only access, the login-attempt threshold locking on the configured attempt and taking effect without a restart, the menu board's menu-only payload and its 404 when the module is off, the self-order and in-room refusals when their modules are off, the station filter being ignored when routing is off, nutrition values being withheld when that module is off, and the manager dashboard's real figures.
 
 ## References
 

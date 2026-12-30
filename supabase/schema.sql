@@ -305,6 +305,19 @@ create table if not exists handover_notes (
 );
 create index if not exists handover_date_idx on handover_notes(service_date);
 
+-- =====================================================================
+-- Wave 7 additions (additive; safe to run after the Waves 1–6 schema)
+-- =====================================================================
+
+-- Login lockout threshold is a facility setting (manager-chosen 3–10,
+-- default 5), read by the API on every login attempt.
+alter table facility_settings add column if not exists login_attempts int not null default 5;
+
+-- Features & Plugins states (Wave 7): a JSON object keyed by module id
+-- (see lib/features.js). Absent key = module on; the API expands the
+-- stored object into the full effective state on every read.
+alter table facility_settings add column if not exists features jsonb not null default '{}'::jsonb;
+
 -- Grants: the API connects as service_role (Northbridge lesson — explicit
 -- grants are required for tables created via the SQL Editor).
 grant all privileges on facility_settings to service_role;

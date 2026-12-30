@@ -716,3 +716,204 @@ describe('api waves 2-6', () => {
     assert.equal(created.body.nutrition.calories, 100);
   });
 });
+
+// ---------- Wave 7: features, login-attempt setting, dashboard, board ----------
+const features = require('../lib/features');
+
+describe('wave 7 units', () => {
+  test('feature defaults: every module on, login attempts 5', () => {
+    const s = features.normalizeSettings({ alcohol_enabled: true });
+    assert.equal(s.login_attempts, 5);
+    for (const f of features.FEATURES) assert.equal(s.features[f.id], true, f.id);
+    assert.equal(features.FEATURES.length, 8);
+  });
+  test('stored feature states and a valid threshold are honored', () => {
+    const s = features.normalizeSettings({ features: { menu_board: false }, login_attempts: 3 });
+    assert.equal(s.features.menu_board, false);
+    assert.equal(s.features.voice_ordering, true);
+    assert.equal(s.login_attempts, 3);
+  });
+  test('out-of-range login attempts fall back to the default', () => {
+    assert.equal(features.normalizeSettings({ login_attempts: 2 }).login_attempts, 5);
+    assert.equal(features.normalizeSettings({ login_attempts: 11 }).login_attempts, 5);
+    assert.equal(features.normalizeSettings({ login_attempts: 'four' }).login_attempts, 5);
+    assert.equal(features.normalizeSettings({ login_attempts: 10 }).login_attempts, 10);
+  });
+  test('recordFailure honors a configured threshold of 3', () => {
+    let acct = { failed_attempts: 0, locked_until: null };
+    acct = { ...acct, ...auth.recordFailure(acct, new Date(), 3) };
+    acct = { ...acct, ...auth.recordFailure(acct, new Date(), 3) };
+    assert.equal(acct.locked_until, null);
+    acct = { ...acct, ...auth.recordFailure(acct, new Date(), 3) };
+    assert.ok(acct.locked_until);
+    assert.ok(auth.isLocked(acct));
+  });
+});
+
+describe('api wave 7', () => {
+  async function buildParty(cookie, seats, period = 'lunch', tableId = 'tbl-2') {
+    const res = await call('POST', '/parties', { cookie, body: { table_id: tableId, meal_period: period, seats } });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return res.body;
+  }
+  async function setFeatures(mgr, patch) {
+    const res = await call('PATCH', '/settings', { cookie: mgr, body: { features: patch } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    return res.body;
+  }
+
+  test('Wave 7: settings expose login_attempts, lockout_minutes, and full feature state', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const s = await call('GET', '/settings', { cookie: mgr });
+    assert.equal(s.status, 200);
+    assert.equal(s.body.login_attempts, 5);
+    assert.equal(s.body.lockout_minutes, 15);
+    for (const f of features.FEATURES) assert.equal(s.body.features[f.id], true, f.id);
+  });
+
+  test('Wave 7: features board is manager-only and lists all eight real modules', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    assert.equal((await call('GET', '/features', { cookie: ava })).status, 403);
+    const board = await call('GET', '/features', { cookie: mgr });
+    assert.equal(board.status, 200);
+    assert.equal(board.body.features.length, 8);
+    assert.deepEqual(board.body.features.map((f) => f.id).sort(), [...features.FEATURE_IDS].sort());
+    assert.ok(board.body.features.every((f) => f.enabled === true));
+    assert.ok(board.body.features.every((f) => ['server', 'interface'].includes(f.enforcement)));
+  });
+
+  test('Wave 7: feature PATCH refuses unknown modules and non-boolean values', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    assert.equal((await call('PATCH', '/settings', { cookie: mgr, body: { features: { teleportation: true } } })).status, 400);
+    assert.equal((await call('PATCH', '/settings', { cookie: mgr, body: { features: { menu_board: 'yes' } } })).status, 400);
+  });
+
+  test('Wave 7: login-attempt setting — 3 locks on the third failure, live without restart; restoring 5 unlocks the old behavior', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    // Only a manager can change it.
+    assert.equal((await call('PATCH', '/settings', { cookie: ava, body: { login_attempts: 4 } })).status, 403);
+    // Range is enforced.
+    assert.equal((await call('PATCH', '/settings', { cookie: mgr, body: { login_attempts: 2 } })).status, 400);
+    assert.equal((await call('PATCH', '/settings', { cookie: mgr, body: { login_attempts: 11 } })).status, 400);
+    // Set the threshold to 3 and create a fresh account to try against.
+    const set = await call('PATCH', '/settings', { cookie: mgr, body: { login_attempts: 3 } });
+    assert.equal(set.status, 200);
+    assert.equal(set.body.login_attempts, 3);
+    const created = await call('POST', '/staff', { cookie: mgr, body: { full_name: 'Lock Test', login_name: 'locktest', password: 'lock-pass', role: 'server' } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal((await call('POST', '/login', { body: { login_name: 'locktest', password: 'nope' } })).status, 401);
+    assert.equal((await call('POST', '/login', { body: { login_name: 'locktest', password: 'nope' } })).status, 401);
+    // Third failure locks — under the old hardcoded rule this would still be a plain 401.
+    assert.equal((await call('POST', '/login', { body: { login_name: 'locktest', password: 'nope' } })).status, 423);
+    // And the correct password is refused while locked.
+    assert.equal((await call('POST', '/login', { body: { login_name: 'locktest', password: 'lock-pass' } })).status, 423);
+    // Restore the default; a second fresh account survives three failures.
+    const back = await call('PATCH', '/settings', { cookie: mgr, body: { login_attempts: 5 } });
+    assert.equal(back.body.login_attempts, 5);
+    const created2 = await call('POST', '/staff', { cookie: mgr, body: { full_name: 'Lock Test Two', login_name: 'locktest2', password: 'lock-pass', role: 'server' } });
+    assert.equal(created2.status, 201, JSON.stringify(created2.body));
+    for (let i = 0; i < 3; i++) {
+      assert.equal((await call('POST', '/login', { body: { login_name: 'locktest2', password: 'nope' } })).status, 401);
+    }
+    assert.equal((await call('POST', '/login', { body: { login_name: 'locktest2', password: 'lock-pass' } })).status, 200);
+  });
+
+  test('Wave 7: menu board is public and menu-only; turning the module off 404s its route', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const board = await call('GET', '/public/menu-board');
+    assert.equal(board.status, 200);
+    assert.ok(board.body.periods.lunch.some((i) => i.name === 'Grilled Chicken Sandwich'));
+    const raw = JSON.stringify(board.body);
+    assert.ok(!raw.includes('Margaret'), 'board must not carry resident data');
+    assert.ok(!raw.includes('apartment_number'), 'board must not carry resident data');
+    assert.ok(!raw.includes('resident'), 'board must not carry resident data');
+    await setFeatures(mgr, { menu_board: false });
+    assert.equal((await call('GET', '/public/menu-board')).status, 404);
+    await setFeatures(mgr, { menu_board: true });
+    assert.equal((await call('GET', '/public/menu-board')).status, 200);
+  });
+
+  test('Wave 7: kiosk module off refuses self-orders server-side; on restores them', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const kiosk = await login('kiosk', 'demo-kiosk');
+    await setFeatures(mgr, { self_order_kiosk: false });
+    const refused = await call('POST', '/self-orders', { cookie: kiosk, body: { resident_id: 'res-ruth', meal_period: 'lunch', mode: 'kiosk', items: [{ menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(refused.status, 403);
+    await setFeatures(mgr, { self_order_kiosk: true });
+    const ok = await call('POST', '/self-orders', { cookie: kiosk, body: { resident_id: 'res-ruth', meal_period: 'lunch', mode: 'kiosk', items: [{ menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  });
+
+  test('Wave 7: in-room module off refuses in-room orders on the staff and self-order channels', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const kiosk = await login('kiosk', 'demo-kiosk');
+    const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-ruth' }], 'lunch');
+    await setFeatures(mgr, { in_room_delivery: false });
+    const staffRefused = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, order_type: 'in_room', items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(staffRefused.status, 403);
+    const selfRefused = await call('POST', '/self-orders', { cookie: kiosk, body: { resident_id: 'res-ruth', meal_period: 'lunch', mode: 'in_room', items: [{ menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(selfRefused.status, 403);
+    await setFeatures(mgr, { in_room_delivery: true });
+    const ok = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, order_type: 'in_room', items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    assert.equal(ok.body.order_type, 'in_room');
+  });
+
+  test('Wave 7: station routing off makes the API ignore the station filter', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-ruth' }], 'lunch');
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-tomato-soup' }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    // Tomato soup is a kitchen-station item: the grill screen must not see it while routing is on.
+    const grillOn = await call('GET', '/orders?scope=kitchen&station=grill', { cookie: kitchen });
+    assert.ok(!grillOn.body.some((o) => o.id === order.body.id));
+    await setFeatures(mgr, { station_routing: false });
+    const grillOff = await call('GET', '/orders?scope=kitchen&station=grill', { cookie: kitchen });
+    const found = grillOff.body.find((o) => o.id === order.body.id);
+    assert.ok(found, 'with routing off, the station parameter is ignored and the full ticket shows');
+    assert.equal(found.items[0].item_name, 'Tomato Soup');
+    await setFeatures(mgr, { station_routing: true });
+  });
+
+  test('Wave 7: nutrition module off withholds values from order responses', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-ruth' }], 'breakfast');
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-eggs' }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.items[0].nutrition.calories, 210);
+    assert.equal(order.body.nutrition_totals.calories, 210);
+    await setFeatures(mgr, { nutrition_summaries: false });
+    const mine = await call('GET', '/orders?scope=mine', { cookie: ava });
+    const found = mine.body.find((o) => o.id === order.body.id);
+    assert.ok(found);
+    assert.equal(found.items[0].nutrition, null);
+    assert.equal(found.nutrition_totals, null);
+    assert.equal(found.nutrition_source, 'disabled');
+    const pub = await call('GET', '/public/menu');
+    assert.equal(pub.body.nutrition_enabled, false);
+    await setFeatures(mgr, { nutrition_summaries: true });
+  });
+
+  test('Wave 7: manager dashboard reports real figures and is manager-only', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    assert.equal((await call('GET', '/reports/dashboard', { cookie: ava })).status, 403);
+    const d = await call('GET', '/reports/dashboard', { cookie: mgr });
+    assert.equal(d.status, 200);
+    assert.ok(d.body.total_orders >= 1);
+    assert.equal(typeof d.body.covers_served, 'number');
+    assert.equal(typeof d.body.by_status, 'object');
+    assert.ok(d.body.avg_send_to_ready_minutes === null || typeof d.body.avg_send_to_ready_minutes === 'number');
+    assert.ok(Array.isArray(d.body.alerts.locked_accounts));
+    assert.ok(Array.isArray(d.body.alerts.residents_without_order_today));
+    assert.equal(typeof d.body.alerts.dietary_overrides_today, 'number');
+    // The locktest account from the lockout test is a real locked account.
+    assert.ok(d.body.alerts.locked_accounts.some((a) => a.login_name === 'locktest'));
+  });
+});

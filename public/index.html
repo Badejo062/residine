@@ -11,13 +11,18 @@
 <body>
 <div id="demo-banner" class="demo-banner" hidden>Demo data — fictional residents, staff, and menus for demonstration only.</div>
 <header class="topbar">
-  <div class="brand">🍽️ ResiDine</div>
+  <div class="brand"><svg class="logo-mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="rgba(255,255,255,.14)"/><path d="M11 31a13 9.5 0 0 1 26 0z" fill="#fff"/><rect x="9" y="32" width="30" height="3" rx="1.5" fill="#fff"/><circle cx="24" cy="19.5" r="2" fill="#fff"/><path d="M18.5 14.5c1.4-1.5 1.4-2.8 0-4.3M24 13.5c1.4-1.5 1.4-2.8 0-4.3M29.5 14.5c1.4-1.5 1.4-2.8 0-4.3" stroke="#ffd98a" stroke-width="2" fill="none" stroke-linecap="round"/></svg> ResiDine</div>
   <div id="who" class="who"></div>
   <button id="lang-toggle" class="btn ghost" title="Cambiar idioma / Switch language">ES</button>
   <button id="signout" class="btn ghost" hidden>Sign out</button>
 </header>
 
 <main id="view-login" class="view">
+  <div class="login-hero">
+    <svg class="logo-mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#e7f2ea"/><path d="M11 31a13 9.5 0 0 1 26 0z" fill="#1d3b2a"/><rect x="9" y="32" width="30" height="3" rx="1.5" fill="#1d3b2a"/><circle cx="24" cy="19.5" r="2" fill="#1d3b2a"/><path d="M18.5 14.5c1.4-1.5 1.4-2.8 0-4.3M24 13.5c1.4-1.5 1.4-2.8 0-4.3M29.5 14.5c1.4-1.5 1.4-2.8 0-4.3" stroke="#c8963e" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+    <h1>ResiDine</h1>
+    <p>Dining orders taken at the table, sent straight to the kitchen.</p>
+  </div>
   <section class="card narrow">
     <div id="setup-box" hidden>
       <h1>First run — create the first manager account</h1>
@@ -159,7 +164,7 @@
   <div class="card">
     <h2 data-i18n="kds_tickets">Tickets (oldest first)</h2>
     <div class="row">
-      <label><span data-i18n="station">Station</span> <select id="kds-station"><option value="">All stations</option><option>kitchen</option><option>grill</option><option>salad</option><option>bar</option><option>dessert</option></select></label>
+      <label id="kds-station-label"><span data-i18n="station">Station</span> <select id="kds-station"><option value="">All stations</option><option>kitchen</option><option>grill</option><option>salad</option><option>bar</option><option>dessert</option></select></label>
       <label><span data-i18n="venue">Venue</span> <select id="kds-venue"><option value="">All venues</option><option value="dining_room">Dining room</option><option value="bistro">Bistro</option><option value="cafe">Café</option><option value="in_room">In-room</option></select></label>
     </div>
     <div id="kds-tickets"></div>
@@ -169,26 +174,31 @@
 
 <main id="view-manager" class="view" hidden>
   <nav class="tabs">
-    <button data-mtab="residents" class="tab active" data-i18n="tab_residents">Residents</button>
+    <button data-mtab="home" class="tab active">Home</button>
+    <button data-mtab="residents" class="tab" data-i18n="tab_residents">Residents</button>
     <button data-mtab="menu" class="tab" data-i18n="tab_menu">Menu</button>
     <button data-mtab="staff" class="tab" data-i18n="tab_staff">Staff &amp; roster</button>
     <button data-mtab="plans" class="tab" data-i18n="tab_plans">Meal plans</button>
     <button data-mtab="preorders" class="tab" data-i18n="tab_preorders">Pre-orders</button>
     <button data-mtab="reports" class="tab" data-i18n="tab_reports">Reports</button>
+    <button data-mtab="features" class="tab">Features &amp; Plugins</button>
     <button data-mtab="settings" class="tab" data-i18n="tab_settings">Settings</button>
   </nav>
-  <section id="mtab-residents" class="card"></section>
+  <section id="mtab-home" class="card"></section>
+  <section id="mtab-residents" class="card" hidden></section>
   <section id="mtab-menu" class="card" hidden></section>
   <section id="mtab-staff" class="card" hidden></section>
   <section id="mtab-plans" class="card" hidden></section>
   <section id="mtab-preorders" class="card" hidden></section>
   <section id="mtab-reports" class="card" hidden></section>
+  <section id="mtab-features" class="card" hidden></section>
   <section id="mtab-settings" class="card" hidden></section>
 </main>
 
 <main id="view-self" class="view" hidden>
   <section class="card">
     <h2 data-i18n="self_title">Order your meal</h2>
+    <p id="self-disabled" class="warn-box" hidden>Self-ordering is turned off right now. Please ask a staff member to take your order — they will be happy to help.</p>
     <p class="muted" data-i18n="self_note">Find your name, pick your dishes, and send. If a dish is not right for your dietary record, a staff member will help you choose another.</p>
     <div class="row">
       <label><span data-i18n="self_where">Where will you eat?</span> <select id="self-mode"><option value="kiosk">Dining room (kiosk)</option><option value="in_room">In my room (tray)</option></select></label>

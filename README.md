@@ -3,7 +3,7 @@
 A senior living dining ordering platform. Servers take resident meal orders on an iPad at the table — resident lookup by name or apartment number, tables of one, two, or four and party tables from five seats upward with no maximum — seats are added one by one for as long as the server keeps adding, orders across breakfast, lunch, dinner, beverages, alcohol, and dessert — and send the whole order to the kitchen with one tap, replacing the paper-pad-and-desk-computer workflow still used in communities like the example setting in the plan.
 
 **Project Manager:** Tope Badejo
-**Status:** Waves 1–6 built locally (December 29, 2026) — full codebase with automated tests passing (50/50, 0 skipped). Wave 6's live EHR connection is deliberately not built: only the honest interface layer and status reporting exist (see "Wave 6" below). Not yet deployed: GitHub repository, Supabase project, and Netlify site are the remaining owner-account steps (see "Deploy steps" below).
+**Status:** Waves 1–6 live at https://residine.netlify.app (December 29, 2026). Wave 7 (interface, graphics, and plugins) built locally the same day — automated tests passing (70/70, 0 skipped) — pending the deployment steps in "Deploy steps" below. Wave 6's live EHR connection is deliberately not built: only the honest interface layer and status reporting exist (see "Wave 6" below).
 
 ## The plan
 
@@ -43,6 +43,8 @@ Same standalone ownership pattern as the Northbridge Bank app:
 
 **Wave 6:** Billing/accounting CSV export from manager reports — built. EHR/ADT integration — interface layer and honest status reporting only ("not connected"): a live connection requires a real facility partner, its credentials and data agreement, and its own compliance review. Nothing about the EHR link is simulated or faked.
 
+**Wave 7:** The interface, graphics, and plugins wave. A token-based design system (gradients, inline-SVG icon set, larger tablet touch targets, transitions) across all screens; a branded sign-in screen; a manager home dashboard whose tiles (orders today by status, covers served, average send-to-ready, open alerts) are computed from the day's real rows; a polished kitchen display (clearer age escalation, per-station color chips); a read-only dining-room menu board at `/board.html` (menu data only, auto-refreshing, same privacy rule as the family menu); a manager **Features & Plugins** panel listing the eight optional modules that actually exist (voice ordering, Spanish toggle, nutrition summaries, station routing, in-room delivery, self-order kiosk, menu board, printed tickets) with real on/off state in facility settings — server-visible modules are refused by the API itself when off (the self-order route answers 403, the menu board route 404, in-room orders 403, station filtering is ignored, nutrition values are withheld); a manager-controlled **failed-login attempts** setting (3–10, default 5, lockout length shown) that the login route reads on every attempt; and a print-styled kitchen ticket (allergen banner, station sections, course and seat on every line).
+
 **Backlog items built in the same pass:** resident photo on the profile with recorded consent (B-05; manager-only upload, see the photo-handling note in `docs/ARCHITECTURE.md`), in-room/tray delivery order type with its own delivery status flow (B-06), Spanish staff-screen toggle (B-08; static screen text), end-of-shift handover notes (B-09), nutrition summaries from facility-entered values only, kitchen station routing filters, a printed ticket fallback, and multi-venue support (dining room, bistro, café, in-room). Wave 1 backlog: guest seats (B-01), kitchen 86 board (B-02), missed-meal alert (B-03), birthday/anniversary flags (B-04), preference notes (B-07).
 
 ## Folder
@@ -63,9 +65,9 @@ Run locally: `npm test` for the suite; the API handler runs against the in-memor
 ## Deploy steps (owner accounts, in order)
 
 1. **GitHub:** create the repository and push this folder (owner approval tap on the push).
-2. **Supabase:** create the ResiDine project, run `supabase/schema.sql` in the SQL Editor, copy the project URL and service-role key.
+2. **Supabase:** create the ResiDine project, run `supabase/schema.sql` in the SQL Editor, copy the project URL and service-role key. The schema file is cumulative and additive — re-running it over an existing ResiDine database safely applies later waves' columns (Wave 7 adds `facility_settings.login_attempts` and `facility_settings.features`).
 3. **Netlify:** create the site from the repository, set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as environment variables (never in code), deploy, then verify sign-in, ordering, and the kitchen display on the live URL.
 
 ## Traceability
 
-Work follows the project chain: Smartsheet task → Jira ticket → GitHub commit → test evidence. Tickets RD-101…RD-116 are seeded in the plan (§9.3).
+Work follows the project chain: Smartsheet task → Jira ticket → GitHub commit → test evidence. Tickets RD-101…RD-117 are seeded in the plan (§9.3).

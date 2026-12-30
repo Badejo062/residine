@@ -1,8 +1,8 @@
 // ResiDine service worker: caches the app shell so screens open instantly.
 // Orders are NEVER cached or faked offline — a send only counts when the
 // server confirms it (see plan §7, Limit 5).
-const CACHE = 'residine-shell-v5';
-const SHELL = ['/', '/styles.css', '/app.js', '/manifest.json'];
+const CACHE = 'residine-shell-v6';
+const SHELL = ['/', '/styles.css', '/app.js', '/manifest.json', '/board.html', '/board.js'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
