@@ -13,6 +13,8 @@
 <header class="topbar">
   <div class="brand"><svg class="logo-mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="rgba(255,255,255,.14)"/><path d="M11 31a13 9.5 0 0 1 26 0z" fill="#fff"/><rect x="9" y="32" width="30" height="3" rx="1.5" fill="#fff"/><circle cx="24" cy="19.5" r="2" fill="#fff"/><path d="M18.5 14.5c1.4-1.5 1.4-2.8 0-4.3M24 13.5c1.4-1.5 1.4-2.8 0-4.3M29.5 14.5c1.4-1.5 1.4-2.8 0-4.3" stroke="#ffd98a" stroke-width="2" fill="none" stroke-linecap="round"/></svg> ResiDine</div>
   <div id="who" class="who"></div>
+  <span id="demo-badge" class="badge demo" hidden>Demo visitor — read-only</span>
+  <button id="account-btn" class="btn ghost" hidden>My account</button>
   <button id="text-toggle" class="btn ghost" title="Large text on resident screens (kiosk, in-room, menu board)">A+ Large text</button>
   <button id="lang-toggle" class="btn ghost" title="Cambiar idioma / Switch language">ES</button>
   <button id="signout" class="btn ghost" hidden>Sign out</button>
@@ -42,8 +44,9 @@
       <label>Login name <input id="setup-login" autocomplete="username"></label>
       <label>Email <input id="setup-email" type="email" autocomplete="email"></label>
       <p class="muted">Your email is where a password reset code is sent if you ever forget your password.</p>
-      <label>Password <input id="setup-pass" type="password" autocomplete="new-password"></label>
-      <label>Confirm password <input id="setup-pass2" type="password" autocomplete="new-password"></label>
+      <label>Password <input id="setup-pass" type="password" autocomplete="new-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="setup-pass">Show</button></label>
+      <div class="pw-meter" data-pw-meter="setup-pass" hidden><span class="pw-meter-fill"></span><span class="pw-meter-text"></span></div>
+      <label>Confirm password <input id="setup-pass2" type="password" autocomplete="new-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="setup-pass2">Show</button></label>
       <button id="setup-btn" class="btn primary big">Create the first manager account</button>
       <p id="setup-error" class="error" role="alert"></p>
     </div>
@@ -52,14 +55,26 @@
     <p class="muted">Use your personal login. Demo logins — manager / demo-manager · ava / demo-server · kitchen / demo-kitchen · kiosk / demo-kiosk</p>
     <p id="login-note" class="ok-note" hidden></p>
     <label>Login name <input id="login-name" autocomplete="username"></label>
-    <label>Password <input id="login-pass" type="password" autocomplete="current-password"></label>
+    <label>Password <input id="login-pass" type="password" autocomplete="current-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="login-pass">Show</button></label>
     <button id="login-btn" class="btn primary big" data-i18n="signin_btn">Sign in</button>
     <p id="login-error" class="error" role="alert"></p>
     <p id="build-stamp" class="muted" aria-hidden="true"></p>
     <p><button id="forgot-btn" class="btn small" type="button">Forgot password?</button></p>
     </div>
+    <div id="totp-box" hidden>
+    <h1>Two-factor check</h1>
+    <p class="muted">Your password was correct. To finish signing in, enter the 6-digit code from your authenticator app — or one of your recovery codes, if you cannot use the app right now.</p>
+    <label>Code <input id="totp-code" inputmode="numeric" autocomplete="one-time-code"></label>
+    <button id="totp-btn" class="btn primary big">Verify &amp; sign in</button>
+    <p id="totp-error" class="error" role="alert"></p>
+    <p><button id="totp-back-btn" class="btn small" type="button">Back to sign in</button></p>
+    </div>
     <div id="reset-box" hidden>
     <h1>Reset your password</h1>
+    <ol class="steps" id="reset-steps">
+      <li data-rstep="1" class="on">Step 1 · Your login name</li>
+      <li data-rstep="2">Step 2 · Code &amp; new password</li>
+    </ol>
     <div id="reset-step1">
       <p class="muted">Enter your login name. If your account has an email on file, we will send a 6-digit code to it. The code works for 10 minutes.</p>
       <label>Login name <input id="reset-login" autocomplete="username"></label>
@@ -67,10 +82,12 @@
       <p id="reset-note1" class="ok-note" hidden></p>
     </div>
     <div id="reset-step2" hidden>
-      <p class="muted">Enter the 6-digit code from the email, then choose a new password (at least 8 characters).</p>
+      <p class="muted">Enter the 6-digit code from the email, then choose a new password.</p>
       <label>6-digit code <input id="reset-code" inputmode="numeric" autocomplete="one-time-code"></label>
-      <label>New password <input id="reset-pass" type="password" autocomplete="new-password"></label>
-      <label>Confirm new password <input id="reset-pass2" type="password" autocomplete="new-password"></label>
+      <p><button id="reset-resend-btn" class="btn small" type="button" disabled>Send a new code</button> <span id="reset-resend-note" class="muted"></span></p>
+      <label>New password <input id="reset-pass" type="password" autocomplete="new-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="reset-pass">Show</button></label>
+      <div class="pw-meter" data-pw-meter="reset-pass" hidden><span class="pw-meter-fill"></span><span class="pw-meter-text"></span></div>
+      <label>Confirm new password <input id="reset-pass2" type="password" autocomplete="new-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="reset-pass2">Show</button></label>
       <button id="reset-confirm-btn" class="btn primary big">Reset password</button>
       <p id="reset-error" class="error" role="alert"></p>
     </div>
@@ -259,6 +276,71 @@
   <section id="mtab-reports" class="card" hidden></section>
   <section id="mtab-features" class="card" hidden></section>
   <section id="mtab-settings" class="card" hidden></section>
+</main>
+
+<main id="view-account" class="view" hidden>
+  <section class="card">
+    <h2>My account</h2>
+    <p id="account-profile" class="muted"></p>
+    <h3>Email on file</h3>
+    <p class="muted">Password reset codes are sent to this address. Only a manager can change another account's email; this one is yours.</p>
+    <label>Email <input id="account-email" type="email" autocomplete="email" placeholder="you@example.org"></label>
+    <button id="account-email-btn" class="btn primary">Save email</button>
+    <p id="account-email-msg" class="muted"></p>
+  </section>
+  <section class="card">
+    <h3>Change my password</h3>
+    <label>Current password <input id="account-pw-current" type="password" autocomplete="current-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="account-pw-current">Show</button></label>
+    <label>New password <input id="account-pw-new" type="password" autocomplete="new-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="account-pw-new">Show</button></label>
+    <div class="pw-meter" data-pw-meter="account-pw-new" hidden><span class="pw-meter-fill"></span><span class="pw-meter-text"></span></div>
+    <div id="account-factor-totp" hidden>
+      <p class="muted">This is the owner account, so a password change also needs the code from your authenticator app.</p>
+      <label>Authenticator code <input id="account-code-totp" inputmode="numeric" autocomplete="one-time-code"></label>
+    </div>
+    <div id="account-factor-email" hidden>
+      <p class="muted">This is the owner account, so a password change also needs a code sent to your email.</p>
+      <p><button id="account-send-code-btn" class="btn small" type="button">Send a code to my email</button> <span id="account-code-note" class="muted"></span></p>
+      <label>Security code from your email <input id="account-code-email" inputmode="numeric" autocomplete="one-time-code"></label>
+    </div>
+    <div id="account-factor-none" class="warn-box" hidden>
+      <strong>Password changes are paused for the owner account.</strong> They need a second check, and neither is ready: two-factor sign-in is not on, and a code cannot be emailed. Turn on two-factor sign-in below first — then it becomes the second check.
+    </div>
+    <button id="account-pw-btn" class="btn primary">Change password</button>
+    <p class="muted">Changing your password signs out your other sessions; this one stays signed in.</p>
+    <p id="account-pw-msg" class="muted"></p>
+  </section>
+  <section class="card" id="account-totp-card">
+    <h3>Two-factor sign-in (2FA)</h3>
+    <p id="account-totp-state" class="muted"></p>
+    <div id="account-totp-off-box">
+      <p class="muted">With two-factor sign-in on, anyone signing in as you needs your password <em>and</em> a 6-digit code from an authenticator app on your phone (such as Google Authenticator, Microsoft Authenticator, or Authy). You set it up yourself here — no support call needed.</p>
+      <button id="account-totp-enroll-btn" class="btn primary">Set up two-factor sign-in</button>
+    </div>
+    <div id="account-totp-enroll-box" hidden>
+      <p><strong>Step 1.</strong> Open your authenticator app, choose to add an account by entering a setup key, and paste this key:</p>
+      <p class="secret" id="account-totp-secret"></p>
+      <p class="muted">Or open this link in the app: <span class="secret-inline" id="account-totp-url"></span></p>
+      <p><strong>Step 2.</strong> Save these recovery codes somewhere safe. They are shown <strong>once</strong>. If you ever lose the phone, one unused code signs you in instead of the app.</p>
+      <p class="codes" id="account-totp-codes"></p>
+      <p><strong>Step 3.</strong> Enter the 6-digit code the app now shows for ResiDine, to turn two-factor sign-in on:</p>
+      <label>Code from the app <input id="account-totp-code" inputmode="numeric" autocomplete="one-time-code"></label>
+      <button id="account-totp-activate-btn" class="btn primary">Turn on two-factor sign-in</button>
+      <p id="account-totp-err" class="error" role="alert"></p>
+    </div>
+    <div id="account-totp-on-box" hidden>
+      <p class="ok-note">Two-factor sign-in is ON for your account.</p>
+      <p class="muted" id="account-totp-codes-left"></p>
+      <label>Current password <input id="account-totp-disable-pass" type="password" autocomplete="current-password"></label>
+      <button id="account-totp-disable-btn" class="btn">Turn off two-factor sign-in</button>
+      <p id="account-totp-disable-err" class="error" role="alert"></p>
+    </div>
+  </section>
+  <section class="card">
+    <h3>My signed-in sessions</h3>
+    <div id="account-sessions"></div>
+    <button id="account-revoke-btn" class="btn">Sign out other sessions</button>
+    <p id="account-sessions-msg" class="muted"></p>
+  </section>
 </main>
 
 <main id="view-self" class="view" hidden>

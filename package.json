@@ -1,5 +1,5 @@
 {
-  "description": "ResiDine \u2014 senior living dining ordering platform (Waves 1\u201313). Static frontend + Netlify Functions API + Supabase Postgres.",
+  "description": "ResiDine \u2014 senior living dining ordering platform (Waves 1\u201315). Static frontend + Netlify Functions API + Supabase Postgres.",
   "engines": {
     "node": ">=18"
   },
@@ -8,5 +8,5 @@
   "scripts": {
     "test": "node --test tests/residine.test.js"
   },
-  "version": "2.4.3"
+  "version": "2.4.4"
 }

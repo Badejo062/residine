@@ -727,7 +727,7 @@ describe('wave 7 units', () => {
     for (const f of features.FEATURES) assert.equal(s.features[f.id], true, f.id);
     // Wave 9: four more real modules registered (menu cycles,
     // production sheet, resident feedback, monthly statements).
-    assert.equal(features.FEATURES.length, 12);
+    assert.equal(features.FEATURES.length, 13); // 12 through Wave 9 + security_center (Wave 15)
   });
   test('stored feature states and a valid threshold are honored', () => {
     const s = features.normalizeSettings({ features: { menu_board: false }, login_attempts: 3 });
@@ -779,7 +779,7 @@ describe('api wave 7', () => {
     assert.equal((await call('GET', '/features', { cookie: ava })).status, 403);
     const board = await call('GET', '/features', { cookie: mgr });
     assert.equal(board.status, 200);
-    assert.equal(board.body.features.length, 12); // 8 Wave 7 modules + 4 Wave 9 modules
+    assert.equal(board.body.features.length, 13); // 8 Wave 7 modules + 4 Wave 9 modules + security_center (Wave 15)
     assert.deepEqual(board.body.features.map((f) => f.id).sort(), [...features.FEATURE_IDS].sort());
     assert.ok(board.body.features.every((f) => f.enabled === true));
     assert.ok(board.body.features.every((f) => ['server', 'interface'].includes(f.enforcement)));
@@ -1628,7 +1628,9 @@ describe('Wave 11 store-call budgets', () => {
     store.reset();
     const res = await pcall('POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } });
     assert.equal(res.status, 200);
-    assert.ok(store.counts.total <= 6, `login used ${store.counts.total} store calls (budget 6)`);
+    // Wave 15 deliberate budget change: a successful sign-in now also
+    // writes its login_success audit row (+1 store call).
+    assert.ok(store.counts.total <= 7, `login used ${store.counts.total} store calls (budget 7, was 6 before the Wave 15 audit row)`);
   });
 
   test('GET /me is account-only (session + staff, nothing else)', async () => {
@@ -1707,7 +1709,8 @@ describe('Wave 11 store-call budgets', () => {
     freshStore.reset();
     const res = await fcall('POST', '/login', { body: { login_name: 'mgr', password: 'long-enough' } });
     assert.equal(res.status, 200);
-    assert.ok(freshStore.counts.total <= 5, `fresh-store login used ${freshStore.counts.total} store calls (budget 5)`);
+    // Wave 15 deliberate budget change: +1 for the login_success audit row.
+    assert.ok(freshStore.counts.total <= 6, `fresh-store login used ${freshStore.counts.total} store calls (budget 6, was 5 before the Wave 15 audit row)`);
   });
 });
 
@@ -1837,7 +1840,7 @@ describe('Wave 13 diagnostic beacon + self-healing worker (source-level)', () =>
   });
 
   test('service worker is v12 and deletes every cache on install before precaching', () => {
-    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v13';"), 'the cache name is residine-shell-v13');
+    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v14';"), 'the cache name is residine-shell-v14');
     const installAt = swSrc.indexOf("addEventListener('install'");
     const deleteAllAt = swSrc.indexOf('keys.map((k) => caches.delete(k))', installAt);
     const precacheAt = swSrc.indexOf('c.addAll(SHELL)', installAt);
@@ -1900,5 +1903,307 @@ describe('Wave 14 shared-scope safety (the api collision)', () => {
     const vk = pub('viewkit.js');
     assert.ok(!/^const api\s*=/m.test(vk), 'viewkit must not declare a top-level const api');
     assert.ok(vk.includes('window.ResiView = viewkitApi'));
+  });
+});
+
+// ---------- Wave 15: account & security center ----------
+describe('Wave 15 account & security center', () => {
+  const totpLib = require('../lib/totp');
+  function makeApp(mailer) {
+    const store = createMemoryStore(buildSeed());
+    return { a: createApp(store, mailer ? { mailer } : {}), store };
+  }
+  async function callA(a, method, path, { cookie, body } = {}) {
+    return a.handle({ method, url: `http://x/api${path}`, headers: cookie ? { cookie } : {}, body: body || {} });
+  }
+  async function loginA(a, login_name, password) {
+    const res = await callA(a, 'POST', '/login', { body: { login_name, password } });
+    assert.equal(res.status, 200, `login ${login_name}: ${JSON.stringify(res.body)}`);
+    return res.headers['Set-Cookie'].split(';')[0];
+  }
+  const currentCode = (secret) => totpLib.totp(secret);
+  const wrongCodeFor = (secret) => (currentCode(secret) === '000000' ? '111111' : '000000');
+  async function enrollAndActivate(a, cookie) {
+    const enr = await callA(a, 'POST', '/my-account/totp/enroll', { cookie, body: {} });
+    assert.equal(enr.status, 200, JSON.stringify(enr.body));
+    const act = await callA(a, 'POST', '/my-account/totp/activate', { cookie, body: { code: currentCode(enr.body.secret) } });
+    assert.equal(act.status, 200, JSON.stringify(act.body));
+    return enr.body;
+  }
+
+  test('TOTP matches the RFC 6238 Appendix B SHA-1 test vectors', () => {
+    // The RFC publishes 8-digit codes; the suite asks the module for
+    // 8 digits so the comparison is exact, digit for digit. (The
+    // production default is 6 digits — the last six of these.)
+    const secret = totpLib.base32Encode(Buffer.from('12345678901234567890', 'ascii'));
+    const vectors = [[59, '94287082'], [1111111109, '07081804'], [1111111111, '14050471'], [1234567890, '89005924'], [2000000000, '69279037'], [20000000000, '65353130']];
+    for (const [t, expected] of vectors) assert.equal(totpLib.totp(secret, { at: t * 1000, digits: 8 }), expected, `T=${t}`);
+  });
+
+  test('base32 round-trips, verifyTotp rejects a wrong code, recovery codes normalize', () => {
+    const s = totpLib.generateSecret();
+    assert.equal(s.length, 32);
+    assert.equal(totpLib.verifyTotp(s, currentCode(s)), true);
+    assert.equal(totpLib.verifyTotp(s, wrongCodeFor(s)), false);
+    const rc = totpLib.generateRecoveryCode();
+    assert.match(rc, /^[A-Z2-9]{5}-[A-Z2-9]{5}$/);
+    assert.equal(totpLib.normalizeRecoveryCode(rc.toLowerCase().replace('-', ' ')), rc.replace('-', ''));
+  });
+
+  test('change my password: wrong current is 401; right current works and revokes other sessions only', async () => {
+    const { a } = makeApp();
+    const c1 = await loginA(a, 'ava', 'demo-server');
+    const c2 = await loginA(a, 'ava', 'demo-server');
+    assert.equal((await callA(a, 'POST', '/my-account/password', { cookie: c1, body: { current_password: 'nope-nope', new_password: 'brand-new-pass-1' } })).status, 401);
+    assert.equal((await callA(a, 'POST', '/my-account/password', { cookie: c1, body: { current_password: 'demo-server', new_password: 'brand-new-pass-1' } })).status, 200);
+    assert.equal((await callA(a, 'GET', '/me', { cookie: c1 })).status, 200, 'the changing session survives');
+    assert.equal((await callA(a, 'GET', '/me', { cookie: c2 })).status, 401, 'the other session is revoked');
+    await loginA(a, 'ava', 'brand-new-pass-1');
+    assert.equal((await callA(a, 'POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } })).status, 401);
+    const mgr = await loginA(a, 'manager', 'demo-manager');
+    const audit = await callA(a, 'GET', '/audit', { cookie: mgr });
+    assert.ok(audit.body.some((r) => r.action === 'password_changed'));
+    assert.ok(audit.body.some((r) => r.action === 'login_success'));
+    assert.ok(audit.body.some((r) => r.action === 'login_failure'));
+  });
+
+  test('change my email validates, lowercases, and audits', async () => {
+    const { a } = makeApp();
+    const c = await loginA(a, 'ava', 'demo-server');
+    assert.equal((await callA(a, 'POST', '/my-account/email', { cookie: c, body: { email: 'not-an-email' } })).status, 400);
+    const ok = await callA(a, 'POST', '/my-account/email', { cookie: c, body: { email: 'Ava.New@Example.ORG' } });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.email, 'ava.new@example.org');
+    const mgr = await loginA(a, 'manager', 'demo-manager');
+    const audit = await callA(a, 'GET', '/audit', { cookie: mgr });
+    assert.ok(audit.body.some((r) => r.action === 'email_changed'));
+  });
+
+  test('password policy is enforced at setup, staff create, and change-my-password (incl. a raised minimum)', async () => {
+    const { a } = makeApp();
+    const mgr = await loginA(a, 'manager', 'demo-manager');
+    assert.equal((await callA(a, 'POST', '/staff', { cookie: mgr, body: { full_name: 'Short Pass', login_name: 'shorty', password: 'short', role: 'server' } })).status, 400);
+    const ava = await loginA(a, 'ava', 'demo-server');
+    assert.equal((await callA(a, 'POST', '/my-account/password', { cookie: ava, body: { current_password: 'demo-server', new_password: 'short' } })).status, 400);
+    const patched = await callA(a, 'PATCH', '/settings', { cookie: mgr, body: { password_min_length: 12 } });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.body.password_min_length, 12);
+    assert.equal((await callA(a, 'POST', '/my-account/password', { cookie: ava, body: { current_password: 'demo-server', new_password: 'ten-chars!' } })).status, 400);
+    assert.equal((await callA(a, 'POST', '/my-account/password', { cookie: ava, body: { current_password: 'demo-server', new_password: 'twelve-chars' } })).status, 200);
+    assert.equal((await callA(a, 'PATCH', '/settings', { cookie: mgr, body: { password_min_length: 7 } })).status, 400);
+    assert.equal((await callA(a, 'PATCH', '/settings', { cookie: mgr, body: { password_min_length: 21 } })).status, 400);
+    const fresh = createApp(createMemoryStore());
+    const shortSetup = await fresh.handle({ method: 'POST', url: 'http://x/api/setup', headers: {}, body: { full_name: 'Owner One', login_name: 'owner1', email: 'o@example.org', password: 'short' } });
+    assert.equal(shortSetup.status, 400);
+    const goodSetup = await fresh.handle({ method: 'POST', url: 'http://x/api/setup', headers: {}, body: { full_name: 'Owner One', login_name: 'owner1', email: 'o@example.org', password: 'long-enough-1' } });
+    assert.equal(goodSetup.status, 201);
+  });
+
+  test('password policy is enforced on the emailed-code reset, and a policy refusal does not consume the code', async () => {
+    const outbox = [];
+    const mailer = { configured: true, from: 'r@example.org', sendPasswordReset: async ({ to, code }) => { outbox.push({ to, code }); return { sent: true }; } };
+    const { a } = makeApp(mailer);
+    await callA(a, 'POST', '/password-reset/request', { body: { login_name: 'ava' } });
+    assert.equal(outbox.length, 1);
+    assert.equal((await callA(a, 'POST', '/password-reset/confirm', { body: { login_name: 'ava', code: outbox[0].code, new_password: 'short' } })).status, 400);
+    const okReset = await callA(a, 'POST', '/password-reset/confirm', { body: { login_name: 'ava', code: outbox[0].code, new_password: 'long-enough-2' } });
+    assert.equal(okReset.status, 200, JSON.stringify(okReset.body));
+  });
+
+  test('2FA: enrollment, challenged sign-in, wrong codes burn the challenge, recovery code is single-use', async () => {
+    const { a } = makeApp();
+    const c = await loginA(a, 'ava', 'demo-server');
+    const enr = await enrollAndActivate(a, c);
+    assert.equal(enr.recovery_codes.length, 10);
+    assert.match(enr.otpauth_url, /^otpauth:\/\/totp\/ResiDine/);
+    const step1 = await callA(a, 'POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } });
+    assert.equal(step1.status, 200);
+    assert.equal(step1.body.two_factor_required, true);
+    assert.ok(step1.body.challenge_token);
+    assert.equal(step1.headers['Set-Cookie'], undefined, 'no session cookie is issued before the code');
+    for (let i = 0; i < 5; i++) {
+      assert.equal((await callA(a, 'POST', '/login/totp', { body: { challenge_token: step1.body.challenge_token, code: wrongCodeFor(enr.secret) } })).status, 401);
+    }
+    assert.equal((await callA(a, 'POST', '/login/totp', { body: { challenge_token: step1.body.challenge_token, code: currentCode(enr.secret) } })).status, 401, 'a burned challenge refuses even the right code');
+    const step2 = await callA(a, 'POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } });
+    const done = await callA(a, 'POST', '/login/totp', { body: { challenge_token: step2.body.challenge_token, code: currentCode(enr.secret) } });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.ok(done.headers['Set-Cookie']);
+    const step3 = await callA(a, 'POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } });
+    assert.equal((await callA(a, 'POST', '/login/totp', { body: { challenge_token: step3.body.challenge_token, code: enr.recovery_codes[0] } })).status, 200);
+    const step4 = await callA(a, 'POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } });
+    assert.equal((await callA(a, 'POST', '/login/totp', { body: { challenge_token: step4.body.challenge_token, code: enr.recovery_codes[0] } })).status, 401, 'a used recovery code never works twice');
+    const mgr = await loginA(a, 'manager', 'demo-manager');
+    const audit = await callA(a, 'GET', '/audit', { cookie: mgr });
+    assert.ok(audit.body.some((r) => r.action === 'totp_enrolled'));
+    assert.ok(audit.body.some((r) => r.action === 'recovery_code_used'));
+  });
+
+  test('manager can reset a staff member 2FA (lockout rescue); the staff list never carries the secret', async () => {
+    const { a } = makeApp();
+    const avaC = await loginA(a, 'ava', 'demo-server');
+    await enrollAndActivate(a, avaC);
+    const mgr = await loginA(a, 'manager', 'demo-manager');
+    const avaRow = (await callA(a, 'GET', '/staff', { cookie: mgr })).body.find((s) => s.login_name === 'ava');
+    assert.equal(avaRow.totp_enabled, true);
+    assert.equal(avaRow.totp_secret, undefined);
+    assert.equal((await callA(a, 'POST', `/staff/${avaRow.id}/totp-reset`, { cookie: mgr, body: {} })).status, 200);
+    await loginA(a, 'ava', 'demo-server');
+    const benC = await loginA(a, 'ben', 'demo-server');
+    assert.equal((await callA(a, 'POST', `/staff/${avaRow.id}/totp-reset`, { cookie: benC, body: {} })).status, 403);
+    const audit = await callA(a, 'GET', '/audit', { cookie: mgr });
+    assert.ok(audit.body.some((r) => r.action === 'totp_reset'));
+  });
+
+  test('turning off my own 2FA requires my current password', async () => {
+    const { a } = makeApp();
+    const c = await loginA(a, 'ava', 'demo-server');
+    await enrollAndActivate(a, c);
+    assert.equal((await callA(a, 'POST', '/my-account/totp/disable', { cookie: c, body: { current_password: 'wrong-password' } })).status, 401);
+    assert.equal((await callA(a, 'POST', '/my-account/totp/disable', { cookie: c, body: { current_password: 'demo-server' } })).status, 200);
+    await loginA(a, 'ava', 'demo-server');
+    const mgr = await loginA(a, 'manager', 'demo-manager');
+    const audit = await callA(a, 'GET', '/audit', { cookie: mgr });
+    assert.ok(audit.body.some((r) => r.action === 'totp_disabled'));
+  });
+
+  test('locked accounts: listed with counts, unlock is manager-only and restores sign-in', async () => {
+    const { a } = makeApp();
+    for (let i = 0; i < 5; i++) await callA(a, 'POST', '/login', { body: { login_name: 'ava', password: 'wrong-password' } });
+    assert.equal((await callA(a, 'POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } })).status, 423);
+    const mgr = await loginA(a, 'manager', 'demo-manager');
+    const list = await callA(a, 'GET', '/staff/locked', { cookie: mgr });
+    assert.equal(list.status, 200);
+    const row = list.body.find((s) => s.login_name === 'ava');
+    assert.ok(row, 'ava is listed as locked');
+    assert.equal(row.failed_attempts, 5);
+    const benC = await loginA(a, 'ben', 'demo-server');
+    assert.equal((await callA(a, 'GET', '/staff/locked', { cookie: benC })).status, 403);
+    assert.equal((await callA(a, 'POST', `/staff/${row.id}/unlock`, { cookie: benC, body: {} })).status, 403);
+    assert.equal((await callA(a, 'POST', `/staff/${row.id}/unlock`, { cookie: mgr, body: {} })).status, 200);
+    await loginA(a, 'ava', 'demo-server');
+    const audit = await callA(a, 'GET', '/audit', { cookie: mgr });
+    assert.ok(audit.body.some((r) => r.action === 'account_unlocked'));
+  });
+
+  test('security_center off: enrollment closes and 2FA accounts sign in with the password alone', async () => {
+    const { a } = makeApp();
+    const c = await loginA(a, 'ava', 'demo-server');
+    await enrollAndActivate(a, c);
+    const mgr = await loginA(a, 'manager', 'demo-manager');
+    assert.equal((await callA(a, 'PATCH', '/settings', { cookie: mgr, body: { features: { security_center: false } } })).status, 200);
+    const res = await callA(a, 'POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.two_factor_required, undefined);
+    assert.ok(res.headers['Set-Cookie']);
+    const benC = await loginA(a, 'ben', 'demo-server');
+    assert.equal((await callA(a, 'POST', '/my-account/totp/enroll', { cookie: benC, body: {} })).status, 403);
+  });
+
+  test('demo visitor: manager creates the login; it reads the app but every change is refused', async () => {
+    const { a } = makeApp();
+    const mgr = await loginA(a, 'manager', 'demo-manager');
+    const created = await callA(a, 'POST', '/staff/demo-account', { cookie: mgr, body: {} });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.login_name, 'demo');
+    assert.ok(created.body.password, 'the shareable password is returned once, in this response');
+    assert.equal(created.body.is_owner, false);
+    assert.equal((await callA(a, 'POST', '/staff', { cookie: mgr, body: { full_name: 'Second Demo', login_name: 'demo2', password: 'long-enough-1', role: 'demo' } })).status, 400, 'no second demo account via generic create');
+    const demo = await loginA(a, 'demo', created.body.password);
+    for (const p of ['/me', '/settings', '/orders?scope=floor', '/menu', '/residents', '/reports/dashboard', '/reports/summary']) {
+      const r = await callA(a, 'GET', p, { cookie: demo });
+      assert.equal(r.status, 200, `demo GET ${p}: ${JSON.stringify(r.body)}`);
+    }
+    for (const p of ['/staff', '/features', '/audit', '/reports/export.csv', '/reports/statements.csv']) {
+      const r = await callA(a, 'GET', p, { cookie: demo });
+      assert.equal(r.status, 403, `demo GET ${p} should be 403`);
+    }
+    const mutations = [
+      ['POST', '/orders', {}], ['POST', '/residents', { first_name: 'X' }], ['POST', '/menu', {}],
+      ['PATCH', '/settings', { alcohol_enabled: false }], ['PATCH', '/features', { kiosk_ordering: false }],
+      ['POST', '/my-account/password', { current_password: 'x', new_password: 'long-enough-1' }],
+      ['POST', '/my-account/email', { email: 'd@example.org' }],
+      ['POST', '/my-account/totp/enroll', {}], ['POST', '/demo-data/load', {}], ['POST', '/staff', {}],
+      ['POST', '/staff/demo-account', {}],
+    ];
+    for (const [m, p, b] of mutations) {
+      const r = await callA(a, m, p, { cookie: demo, body: b });
+      assert.equal(r.status, 403, `demo ${m} ${p} should be 403, got ${r.status}`);
+    }
+    const myAccount = await callA(a, 'GET', '/my-account', { cookie: demo });
+    assert.equal(myAccount.status, 200);
+    assert.equal(myAccount.body.login_name, 'demo');
+    assert.ok(!JSON.stringify(myAccount.body).includes('manager@example.invalid'), 'the demo view never exposes another account');
+    const reset = await callA(a, 'POST', '/staff/demo-account', { cookie: mgr, body: { password: 'visitor-pass-9' } });
+    assert.equal(reset.status, 200);
+    assert.equal((await callA(a, 'POST', '/login', { body: { login_name: 'demo', password: created.body.password } })).status, 401);
+    await loginA(a, 'demo', 'visitor-pass-9');
+  });
+
+  test('owner account: setup marks it; no other account can touch its credentials', async () => {
+    const a = createApp(createMemoryStore());
+    const setup = await callA(a, 'POST', '/setup', { body: { full_name: 'Owner One', login_name: 'owner1', email: 'owner@example.org', password: 'owner-pass-123' } });
+    assert.equal(setup.status, 201, JSON.stringify(setup.body));
+    assert.equal(setup.body.is_owner, true);
+    const owner = await loginA(a, 'owner1', 'owner-pass-123');
+    const second = await callA(a, 'POST', '/staff', { cookie: owner, body: { full_name: 'Second Manager', login_name: 'mgr2', password: 'manager-pass-2', role: 'manager' } });
+    assert.equal(second.status, 201, JSON.stringify(second.body));
+    const mgr2 = await loginA(a, 'mgr2', 'manager-pass-2');
+    assert.equal((await callA(a, 'PATCH', `/staff/${setup.body.id}`, { cookie: mgr2, body: { password: 'hijacked-pass-1' } })).status, 403);
+    assert.equal((await callA(a, 'PATCH', `/staff/${setup.body.id}`, { cookie: mgr2, body: { email: 'evil@example.org' } })).status, 403);
+    assert.equal((await callA(a, 'POST', `/staff/${setup.body.id}/totp-reset`, { cookie: mgr2, body: {} })).status, 403);
+    assert.equal((await callA(a, 'PATCH', `/staff/${setup.body.id}`, { cookie: owner, body: { password: 'another-pass-123' } })).status, 403, 'not even the owner uses the staff screen for the owner account');
+    await loginA(a, 'owner1', 'owner-pass-123');
+  });
+
+  test('owner password change requires the authenticator code once 2FA is on', async () => {
+    const a = createApp(createMemoryStore());
+    await callA(a, 'POST', '/setup', { body: { full_name: 'Owner One', login_name: 'owner1', email: 'owner@example.org', password: 'owner-pass-123' } });
+    const owner = await loginA(a, 'owner1', 'owner-pass-123');
+    const enr = await enrollAndActivate(a, owner);
+    const acct = await callA(a, 'GET', '/my-account', { cookie: owner });
+    assert.equal(acct.body.owner_second_factor, 'totp');
+    const noCode = await callA(a, 'POST', '/my-account/password', { cookie: owner, body: { current_password: 'owner-pass-123', new_password: 'owner-pass-456' } });
+    assert.equal(noCode.status, 403);
+    assert.equal(noCode.body.second_factor, 'totp');
+    assert.equal((await callA(a, 'POST', '/my-account/password', { cookie: owner, body: { current_password: 'owner-pass-123', new_password: 'owner-pass-456', second_factor: wrongCodeFor(enr.secret) } })).status, 403);
+    const ok = await callA(a, 'POST', '/my-account/password', { cookie: owner, body: { current_password: 'owner-pass-123', new_password: 'owner-pass-456', second_factor: currentCode(enr.secret) } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const step = await callA(a, 'POST', '/login', { body: { login_name: 'owner1', password: 'owner-pass-456' } });
+    assert.equal(step.body.two_factor_required, true, 'sign-in with the new password still asks for the code');
+  });
+
+  test('owner password change falls back to an emailed code when 2FA is off; blocked when mail cannot be sent', async () => {
+    const outbox = [];
+    const mailer = { configured: true, from: 'r@example.org', sendSecurityCode: async ({ to, code }) => { outbox.push({ to, code }); return { sent: true }; }, sendPasswordReset: async () => ({ sent: true }) };
+    const a = createApp(createMemoryStore(), { mailer });
+    await callA(a, 'POST', '/setup', { body: { full_name: 'Owner One', login_name: 'owner1', email: 'owner@example.org', password: 'owner-pass-123' } });
+    const owner = await loginA(a, 'owner1', 'owner-pass-123');
+    const acct = await callA(a, 'GET', '/my-account', { cookie: owner });
+    assert.equal(acct.body.owner_second_factor, 'email');
+    const noCode = await callA(a, 'POST', '/my-account/password', { cookie: owner, body: { current_password: 'owner-pass-123', new_password: 'owner-pass-456' } });
+    assert.equal(noCode.status, 403);
+    assert.equal(noCode.body.second_factor, 'email');
+    const sent = await callA(a, 'POST', '/my-account/password/code-request', { cookie: owner, body: {} });
+    assert.equal(sent.status, 200);
+    assert.equal(sent.body.sent, true);
+    assert.equal(outbox.length, 1);
+    assert.equal(outbox[0].to, 'owner@example.org');
+    const ok = await callA(a, 'POST', '/my-account/password', { cookie: owner, body: { current_password: 'owner-pass-123', new_password: 'owner-pass-456', second_factor: outbox[0].code } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const owner2 = await loginA(a, 'owner1', 'owner-pass-456');
+    assert.equal((await callA(a, 'POST', '/my-account/password', { cookie: owner2, body: { current_password: 'owner-pass-456', new_password: 'owner-pass-789', second_factor: outbox[0].code } })).status, 403, 'the emailed code never works twice');
+    const a2 = createApp(createMemoryStore());
+    await callA(a2, 'POST', '/setup', { body: { full_name: 'Owner Two', login_name: 'owner2', email: 'owner2@example.org', password: 'owner-pass-123' } });
+    const ownerB = await loginA(a2, 'owner2', 'owner-pass-123');
+    const acctB = await callA(a2, 'GET', '/my-account', { cookie: ownerB });
+    assert.equal(acctB.body.owner_second_factor, 'none');
+    const blocked = await callA(a2, 'POST', '/my-account/password', { cookie: ownerB, body: { current_password: 'owner-pass-123', new_password: 'owner-pass-456', second_factor: '123456' } });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.second_factor, 'none');
+    const reqB = await callA(a2, 'POST', '/my-account/password/code-request', { cookie: ownerB, body: {} });
+    assert.equal(reqB.status, 200);
+    assert.equal(reqB.body.sent, false);
+    assert.equal(reqB.body.mail_configured, false);
   });
 });

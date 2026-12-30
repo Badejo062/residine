@@ -28,7 +28,7 @@ function storeSet(key, value) {
   try { localStorage.setItem(key, value); } catch { /* the session copy above carries it */ }
 }
 // [safe-storage:end]
-const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: storeGet('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: storeGet('rd-large-text') === '1', cycleSel: null };
+const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: storeGet('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: storeGet('rd-large-text') === '1', cycleSel: null, challengeToken: null, account: null, enrolling: false, resetTimer: null, codeTimer: null };
 const money = (cents) => `$${((cents || 0) / 100).toFixed(2)}`;
 
 // B-08: Spanish toggle for staff screens. Static screen chrome is
@@ -220,38 +220,91 @@ async function boot() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 function showLogin() {
-  $('view-login').hidden = false; $('view-server').hidden = true; $('view-kitchen').hidden = true; $('view-manager').hidden = true; $('view-self').hidden = true;
-  $('signout').hidden = true; $('who').textContent = '';
+  $('view-login').hidden = false; $('view-server').hidden = true; $('view-kitchen').hidden = true; $('view-manager').hidden = true; $('view-self').hidden = true; $('view-account').hidden = true;
+  $('signout').hidden = true; $('account-btn').hidden = true; $('demo-badge').hidden = true; $('who').textContent = '';
+  state.challengeToken = null;
+  $('totp-box').hidden = true; $('login-box').hidden = false;
 }
 function showApp() {
   $('view-login').hidden = true; $('signout').hidden = false;
   $('who').textContent = `${state.me.full_name} · ${state.me.role}`;
-  $('view-server').hidden = state.me.role !== 'server' && state.me.role !== 'manager';
-  $('view-kitchen').hidden = state.me.role !== 'kitchen' && state.me.role !== 'manager';
-  $('view-manager').hidden = state.me.role !== 'manager';
-  $('view-self').hidden = state.me.role !== 'kiosk';
+  const role = state.me.role;
+  // Wave 15: the demo visitor explores the same screens read-only
+  // (the server refuses every change it tries). Its nav is trimmed
+  // to the exploration surface and it carries a read-only badge.
+  const isDemo = role === 'demo';
+  $('demo-badge').hidden = !isDemo;
+  $('account-btn').hidden = isDemo;
+  $('view-account').hidden = true;
+  $('view-server').hidden = !(role === 'server' || role === 'manager' || isDemo);
+  $('view-kitchen').hidden = !(role === 'kitchen' || role === 'manager' || isDemo);
+  $('view-manager').hidden = !(role === 'manager' || isDemo);
+  $('view-self').hidden = role !== 'kiosk';
+  document.querySelectorAll('#view-server .tab').forEach((t) => { t.hidden = isDemo && ['party', 'preorders', 'handover'].includes(t.dataset.tab); });
+  document.querySelectorAll('#view-manager .tab').forEach((t) => { t.hidden = isDemo && ['staff', 'cycles', 'plans', 'preorders', 'features', 'settings'].includes(t.dataset.mtab); });
+  const kds86 = $('kds-86');
+  if (kds86 && kds86.closest('.card')) kds86.closest('.card').hidden = isDemo;
   applyFeatures();
-  if (state.me.role === 'server' || state.me.role === 'manager') { loadServerHome(); loadTables(); }
-  if (state.me.role === 'kitchen' || state.me.role === 'manager') loadKitchen();
-  if (state.me.role === 'manager') loadManagerHome();
+  if (role === 'server' || role === 'manager' || isDemo) { loadServerHome(); loadTables(); }
+  if (role === 'kitchen' || role === 'manager' || isDemo) loadKitchen();
+  if (role === 'manager' || isDemo) loadManagerHome();
+}
+function afterSignIn() {
+  // Wave 11: the first screens do not wait for settings. Show the
+  // app as soon as sign-in lands; settings (demo banner, feature
+  // switches) fetch alongside and apply when they arrive.
+  showApp();
+  api('/settings').then((s) => {
+    state.settings = s;
+    if (s.demo_data) $('demo-banner').hidden = false;
+    applyFeatures();
+  }).catch(() => { /* feature defaults stay on; settings retry on next load */ });
 }
 $('login-btn').addEventListener('click', async () => {
   const btn = $('login-btn');
   $('login-error').textContent = '';
   setBusy(btn, true, state.lang === 'es' ? 'Iniciando sesión…' : 'Signing in…');
   try {
-    state.me = await api('/login', { method: 'POST', body: { login_name: $('login-name').value.trim(), password: $('login-pass').value } });
-    // Wave 11: the first screens do not wait for settings. Show the
-    // app as soon as sign-in lands; settings (demo banner, feature
-    // switches) fetch alongside and apply when they arrive.
-    showApp();
-    api('/settings').then((s) => {
-      state.settings = s;
-      if (s.demo_data) $('demo-banner').hidden = false;
-      applyFeatures();
-    }).catch(() => { /* feature defaults stay on; settings retry on next load */ });
+    const res = await api('/login', { method: 'POST', body: { login_name: $('login-name').value.trim(), password: $('login-pass').value } });
+    // Wave 15: with two-factor sign-in on, a correct password is
+    // only half the sign-in. The API answers with a challenge
+    // instead of a session; the code step below completes it.
+    if (res && res.two_factor_required) {
+      state.challengeToken = res.challenge_token;
+      $('login-box').hidden = true;
+      $('totp-box').hidden = false;
+      $('totp-code').value = '';
+      $('totp-error').textContent = '';
+      $('totp-code').focus();
+      return;
+    }
+    state.me = res;
+    afterSignIn();
   } catch (e) { $('login-error').textContent = e.message; }
   finally { setBusy(btn, false); }
+});
+$('totp-btn').addEventListener('click', async () => {
+  const btn = $('totp-btn');
+  $('totp-error').textContent = '';
+  setBusy(btn, true, 'Verifying…');
+  try {
+    state.me = await api('/login/totp', { method: 'POST', body: { challenge_token: state.challengeToken, code: $('totp-code').value.trim() } });
+    state.challengeToken = null;
+    $('totp-box').hidden = true;
+    $('login-box').hidden = false;
+    afterSignIn();
+  } catch (e) { $('totp-error').textContent = e.message; }
+  finally { setBusy(btn, false); }
+});
+$('totp-back-btn').addEventListener('click', () => {
+  state.challengeToken = null;
+  $('totp-box').hidden = true;
+  $('login-box').hidden = false;
+});
+$('account-btn').addEventListener('click', () => {
+  for (const v of ['view-server', 'view-kitchen', 'view-manager', 'view-self']) $(v).hidden = true;
+  $('view-account').hidden = false;
+  loadMyAccount();
 });
 $('signout').addEventListener('click', async () => { await api('/logout', { method: 'POST' }); location.reload(); });
 
@@ -290,15 +343,43 @@ $('setup-btn').addEventListener('click', async () => {
 // The API always answers the request step generically, so this screen
 // shows the same note whether or not a code was actually sent — it
 // never reveals whether a login name or email exists.
+// Wave 15: the reset flow shows which step you are on, and the
+// code step offers a resend with a one-minute countdown (the API
+// rate-limits requests anyway; the countdown keeps the screen
+// honest about the wait instead of letting taps pile up).
+function resetToStep(n) {
+  $('reset-step1').hidden = n !== 1;
+  $('reset-step2').hidden = n !== 2;
+  document.querySelectorAll('#reset-steps li').forEach((li) => li.classList.toggle('on', Number(li.dataset.rstep) === n));
+}
+function startResendCountdown() {
+  const btn = $('reset-resend-btn');
+  const note = $('reset-resend-note');
+  if (state.resetTimer) clearInterval(state.resetTimer);
+  let left = 60;
+  btn.disabled = true;
+  note.textContent = `You can send a new code in ${left}s.`;
+  state.resetTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      clearInterval(state.resetTimer);
+      state.resetTimer = null;
+      btn.disabled = false;
+      note.textContent = '';
+    } else {
+      note.textContent = `You can send a new code in ${left}s.`;
+    }
+  }, 1000);
+}
 $('forgot-btn').addEventListener('click', () => {
   $('login-box').hidden = true;
   $('reset-box').hidden = false;
-  $('reset-step1').hidden = false;
-  $('reset-step2').hidden = true;
+  resetToStep(1);
   $('reset-login').value = $('login-name').value.trim();
   $('reset-login').focus();
 });
 $('reset-back-btn').addEventListener('click', () => {
+  if (state.resetTimer) { clearInterval(state.resetTimer); state.resetTimer = null; }
   $('reset-box').hidden = true;
   $('login-box').hidden = false;
 });
@@ -308,15 +389,23 @@ $('reset-send-btn').addEventListener('click', async () => {
     const note = $('reset-note1');
     note.hidden = false;
     note.textContent = res.message || 'If an account matches, a code has been sent.';
-    $('reset-step1').hidden = true;
-    $('reset-step2').hidden = false;
+    resetToStep(2);
     $('reset-error').textContent = '';
+    startResendCountdown();
     $('reset-code').focus();
   } catch (e) {
     const note = $('reset-note1');
     note.hidden = false;
     note.textContent = e.message;
   }
+});
+$('reset-resend-btn').addEventListener('click', async () => {
+  try {
+    const res = await api('/password-reset/request', { method: 'POST', body: { login_name: $('reset-login').value.trim() } });
+    $('reset-resend-note').textContent = res.message || 'A new code is on its way — the old one no longer works.';
+    $('reset-error').textContent = '';
+    startResendCountdown();
+  } catch (e) { $('reset-error').textContent = e.message; }
 });
 $('reset-confirm-btn').addEventListener('click', async () => {
   $('reset-error').textContent = '';
@@ -327,6 +416,7 @@ $('reset-confirm-btn').addEventListener('click', async () => {
   }
   try {
     const res = await api('/password-reset/confirm', { method: 'POST', body: { login_name: $('reset-login').value.trim(), code: $('reset-code').value.trim(), new_password: pw } });
+    if (state.resetTimer) { clearInterval(state.resetTimer); state.resetTimer = null; }
     $('reset-box').hidden = true;
     $('login-box').hidden = false;
     $('login-name').value = $('reset-login').value.trim();
@@ -336,6 +426,153 @@ $('reset-confirm-btn').addEventListener('click', async () => {
     $('login-pass').focus();
   } catch (e) { $('reset-error').textContent = e.message; }
 });
+
+// ---------------- My account (Wave 15) ----------------
+async function loadMyAccount() {
+  try {
+    const a = await api('/my-account');
+    state.account = a;
+    $('account-profile').textContent = `${a.full_name} · login ${a.login_name} · ${a.role}${a.is_owner ? ' · Owner account (protected)' : ''}`;
+    $('account-email').value = a.email || '';
+    // The owner account's password change needs a second factor;
+    // the API says which one applies (authenticator, emailed code,
+    // or none-ready, in which case the button stays disabled and
+    // the warning box explains what to do first).
+    $('account-factor-totp').hidden = !(a.is_owner && a.owner_second_factor === 'totp');
+    $('account-factor-email').hidden = !(a.is_owner && a.owner_second_factor === 'email');
+    $('account-factor-none').hidden = !(a.is_owner && a.owner_second_factor === 'none');
+    $('account-pw-btn').disabled = Boolean(a.is_owner && a.owner_second_factor === 'none');
+    const scOff = !a.security_center_enabled;
+    $('account-totp-state').textContent = scOff
+      ? 'The security center is turned off for this facility (Features & Plugins), so two-factor sign-in cannot be set up or used right now.'
+      : (a.totp_enabled ? '' : 'Two-factor sign-in is off for your account.');
+    $('account-totp-off-box').hidden = scOff || a.totp_enabled || state.enrolling;
+    $('account-totp-enroll-box').hidden = !state.enrolling;
+    $('account-totp-on-box').hidden = !a.totp_enabled;
+    $('account-totp-codes-left').textContent = a.totp_enabled ? `${a.recovery_codes_remaining} recovery code${a.recovery_codes_remaining === 1 ? '' : 's'} left unused.` : '';
+    $('account-sessions').innerHTML = a.sessions.length
+      ? a.sessions.map((s) => `<div class="result-row"><div>${s.current ? '<strong>This session (this device)</strong>' : 'Another session'}<br><span class="muted">Signed in ${esc(new Date(s.created_at).toLocaleString())} · last active ${esc(new Date(s.last_seen_at).toLocaleString())}</span></div></div>`).join('')
+      : '<p class="muted">No sessions on file.</p>';
+  } catch (e) { $('account-profile').textContent = e.message; }
+}
+$('account-email-btn').addEventListener('click', async () => {
+  const msg = $('account-email-msg');
+  try {
+    const r = await api('/my-account/email', { method: 'POST', body: { email: $('account-email').value.trim() } });
+    if (state.me) state.me.email = r.email;
+    msg.textContent = r.email ? 'Email saved. Password reset codes will go to this address.' : 'Email cleared. Password reset by email is now unavailable for your account.';
+  } catch (e) { msg.textContent = e.message; }
+});
+$('account-send-code-btn').addEventListener('click', async () => {
+  const note = $('account-code-note');
+  try {
+    const r = await api('/my-account/password/code-request', { method: 'POST' });
+    note.textContent = r.message || '';
+    if (r.sent) {
+      const btn = $('account-send-code-btn');
+      btn.disabled = true;
+      let left = 60;
+      if (state.codeTimer) clearInterval(state.codeTimer);
+      state.codeTimer = setInterval(() => {
+        left -= 1;
+        if (left <= 0) { clearInterval(state.codeTimer); state.codeTimer = null; btn.disabled = false; }
+      }, 1000);
+    }
+  } catch (e) { note.textContent = e.message; }
+});
+$('account-pw-btn').addEventListener('click', async () => {
+  const msg = $('account-pw-msg');
+  const a = state.account || {};
+  const body = { current_password: $('account-pw-current').value, new_password: $('account-pw-new').value };
+  if (a.is_owner && a.owner_second_factor === 'totp') body.second_factor = $('account-code-totp').value.trim();
+  if (a.is_owner && a.owner_second_factor === 'email') body.second_factor = $('account-code-email').value.trim();
+  try {
+    await api('/my-account/password', { method: 'POST', body });
+    $('account-pw-current').value = '';
+    $('account-pw-new').value = '';
+    msg.textContent = 'Password changed. Your other sessions were signed out; this one stays signed in.';
+  } catch (e) { msg.textContent = e.message; }
+});
+$('account-totp-enroll-btn').addEventListener('click', async () => {
+  try {
+    const r = await api('/my-account/totp/enroll', { method: 'POST' });
+    state.enrolling = true;
+    $('account-totp-secret').textContent = r.secret;
+    $('account-totp-url').textContent = r.otpauth_url;
+    $('account-totp-codes').textContent = r.recovery_codes.join('    ');
+    $('account-totp-off-box').hidden = true;
+    $('account-totp-enroll-box').hidden = false;
+    $('account-totp-err').textContent = '';
+  } catch (e) { $('account-totp-state').textContent = e.message; }
+});
+$('account-totp-activate-btn').addEventListener('click', async () => {
+  try {
+    await api('/my-account/totp/activate', { method: 'POST', body: { code: $('account-totp-code').value.trim() } });
+    state.enrolling = false;
+    $('account-totp-code').value = '';
+    loadMyAccount();
+  } catch (e) { $('account-totp-err').textContent = e.message; }
+});
+$('account-totp-disable-btn').addEventListener('click', async () => {
+  try {
+    await api('/my-account/totp/disable', { method: 'POST', body: { current_password: $('account-totp-disable-pass').value } });
+    $('account-totp-disable-pass').value = '';
+    $('account-totp-disable-err').textContent = '';
+    loadMyAccount();
+  } catch (e) { $('account-totp-disable-err').textContent = e.message; }
+});
+$('account-revoke-btn').addEventListener('click', async () => {
+  const msg = $('account-sessions-msg');
+  try {
+    const r = await api('/my-account/sessions/revoke-others', { method: 'POST' });
+    msg.textContent = r.revoked ? `Signed out ${r.revoked} other session${r.revoked === 1 ? '' : 's'}.` : 'There were no other sessions to sign out.';
+    loadMyAccount();
+  } catch (e) { msg.textContent = e.message; }
+});
+
+// Wave 15: show/hide toggles and the plain-language strength meter
+// on the static password fields (sign-in, setup, reset, My Account).
+// The meter is guidance only — the rule itself is the manager-set
+// minimum length, and the server enforces it; the wording never
+// promises more than length and variety can tell.
+function passwordStrength(v) {
+  const min = (state.settings && state.settings.password_min_length) || 8;
+  if (!v) return null;
+  if (v.length < min) return { label: `Too short — at least ${min} characters.`, pct: 15, cls: 'weak' };
+  let score = 1;
+  if (v.length >= min + 4) score += 1;
+  if (/[a-z]/.test(v) && /[A-Z]/.test(v)) score += 1;
+  if (/\d/.test(v)) score += 1;
+  if (/[^A-Za-z0-9]/.test(v)) score += 1;
+  if (score <= 2) return { label: 'Okay — it meets the rule. Longer is stronger.', pct: 45, cls: 'okay' };
+  if (score === 3) return { label: 'Good password.', pct: 70, cls: 'good' };
+  return { label: 'Strong password.', pct: 100, cls: 'strong' };
+}
+function bindPasswordTools() {
+  document.querySelectorAll('[data-pw-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const input = $(btn.dataset.pwToggle);
+      if (!input) return;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.textContent = show ? 'Hide' : 'Show';
+    });
+  });
+  document.querySelectorAll('[data-pw-meter]').forEach((box) => {
+    const input = $(box.dataset.pwMeter);
+    if (!input) return;
+    input.addEventListener('input', () => {
+      const s = passwordStrength(input.value);
+      box.hidden = !s;
+      if (!s) return;
+      const fill = box.querySelector('.pw-meter-fill');
+      fill.style.width = `${s.pct}%`;
+      fill.className = `pw-meter-fill ${s.cls}`;
+      box.querySelector('.pw-meter-text').textContent = s.label;
+    });
+  });
+}
+bindPasswordTools();
 
 // ---------------- Tabs ----------------
 document.querySelectorAll('#view-server .tab').forEach((t) => t.addEventListener('click', () => {
@@ -1179,8 +1416,29 @@ async function loadManagerMenu() {
 async function loadManagerStaff() {
   const staff = await api('/staff').catch(() => []);
   const shifts = await api('/shifts').catch(() => []);
+  const locked = await api('/staff/locked').catch(() => []);
+  // Wave 15: the owner row shows no credential controls at all (the
+  // API refuses them anyway) — the owner's password, email, and 2FA
+  // change only in the owner's own My Account. Other rows show a
+  // 2FA badge and, when 2FA is on, the manager's rescue button.
+  const staffRow = (s) => {
+    const badges = `${s.active ? '' : '· <span class="badge allergy">inactive</span>'}${s.is_owner ? ' · <span class="badge ok">Owner — protected</span>' : ''}${s.totp_enabled ? ' · <span class="badge ok">2FA on</span>' : ''}`;
+    const head = `<div><strong>${esc(s.full_name)}</strong> · ${esc(s.login_name)} · ${esc(s.role)} ${badges}<br><span class="muted">Reset email: ${s.email ? esc(s.email) : 'none on file — password reset by email is unavailable for this account'}</span></div>`;
+    if (s.is_owner) {
+      return `<div class="result-row">${head}<span class="muted">The owner account's password, email, and two-factor settings can only be changed by the owner, in My Account.</span></div>`;
+    }
+    const totpBtn = s.totp_enabled ? `<button class="btn small" data-totp-reset="${s.id}">Reset 2FA</button>` : '';
+    return `<div class="result-row">${head}<input type="password" placeholder="New password" data-pw-input="${s.id}" autocomplete="new-password"><button class="btn small" data-set-pw="${s.id}">Set password</button><input type="email" placeholder="Email for password resets" data-email-input="${s.id}" value="${s.email ? esc(s.email) : ''}" autocomplete="email"><button class="btn small" data-set-email="${s.id}">Set email</button>${totpBtn}<button class="btn small" data-toggle-staff="${s.id}:${s.active ? '0' : '1'}">${s.active ? 'Deactivate' : 'Reactivate'}</button><span class="muted" data-pw-msg="${s.id}"></span></div>`;
+  };
   $('mtab-staff').innerHTML = `<h2>Staff accounts</h2>` +
-    staff.map((s) => `<div class="result-row"><div><strong>${esc(s.full_name)}</strong> · ${esc(s.login_name)} · ${esc(s.role)} ${s.active ? '' : '· <span class="badge allergy">inactive</span>'}<br><span class="muted">Reset email: ${s.email ? esc(s.email) : 'none on file — password reset by email is unavailable for this account'}</span></div><input type="password" placeholder="New password" data-pw-input="${s.id}" autocomplete="new-password"><button class="btn small" data-set-pw="${s.id}">Set password</button><input type="email" placeholder="Email for password resets" data-email-input="${s.id}" value="${s.email ? esc(s.email) : ''}" autocomplete="email"><button class="btn small" data-set-email="${s.id}">Set email</button><button class="btn small" data-toggle-staff="${s.id}:${s.active ? '0' : '1'}">${s.active ? 'Deactivate' : 'Reactivate'}</button><span class="muted" data-pw-msg="${s.id}"></span></div>`).join('') +
+    staff.map(staffRow).join('') +
+    `<h3>Locked accounts</h3>` +
+    (locked.length
+      ? locked.map((s) => `<div class="result-row"><div><strong>${esc(s.full_name)}</strong> · ${esc(s.login_name)} · ${esc(s.role)}<br><span class="muted">${s.failed_attempts} wrong passwords in a row · locked until ${esc(new Date(s.locked_until).toLocaleString())}</span></div><button class="btn small" data-unlock="${s.id}">Unlock</button><span class="muted" data-unlock-msg="${s.id}"></span></div>`).join('')
+      : '<p class="muted">No accounts are locked right now. An account locks after too many wrong passwords in a row; unlocking clears the lock and does not change the password.</p>') +
+    `<h3>Demo visitor login</h3>
+     <p class="muted">One read-only login that is safe to share in public — for example in a LinkedIn post — so visitors can explore ResiDine with the demo data loaded. A demo visitor can look at the dining room, menu, residents, kitchen, and reports, but cannot change anything, and never sees staff accounts or settings. <strong>Share this login — never your own manager login.</strong></p>
+     <button class="btn" id="demo-acct-btn">Create / reset the demo login</button> <span id="demo-acct-msg" class="muted"></span>` +
     `<h3>Create account</h3><div class="row"><input id="ns-name" placeholder="Full name"><input id="ns-login" placeholder="Login name"><input id="ns-email" type="email" placeholder="Email (for password resets)"><input id="ns-pass" type="password" placeholder="Password"><select id="ns-role"><option>server</option><option>kitchen</option><option>manager</option></select></div>
      <button class="btn primary" id="ns-add">Create account</button> <span id="ns-msg" class="muted"></span>
      <h3>Today's roster</h3>` +
@@ -1225,6 +1483,38 @@ async function loadManagerStaff() {
       if (msg) msg.textContent = `Email updated for ${acct ? acct.full_name : 'this account'}.`;
     } catch (e) { if (msg) msg.textContent = e.message; }
   }));
+  // Wave 15: unlock a locked account (clears the lock, not the password).
+  document.querySelectorAll('[data-unlock]').forEach((b) => b.addEventListener('click', async () => {
+    const id = b.dataset.unlock;
+    const msg = document.querySelector(`[data-unlock-msg="${id}"]`);
+    try {
+      await api(`/staff/${id}/unlock`, { method: 'POST' });
+      loadManagerStaff();
+    } catch (e) { if (msg) msg.textContent = e.message; }
+  }));
+  // Wave 15: the manager's 2FA rescue — clears a staff member's
+  // two-factor sign-in so a lost phone is not a lost account.
+  document.querySelectorAll('[data-totp-reset]').forEach((b) => b.addEventListener('click', async () => {
+    const id = b.dataset.totpReset;
+    const msg = document.querySelector(`[data-pw-msg="${id}"]`);
+    const acct = staff.find((s) => s.id === id);
+    try {
+      await api(`/staff/${id}/totp-reset`, { method: 'POST' });
+      if (msg) msg.textContent = `Two-factor sign-in reset for ${acct ? acct.full_name : 'this account'} — they sign in with their password and can set 2FA up again in My Account.`;
+    } catch (e) { if (msg) msg.textContent = e.message; }
+  }));
+  // Wave 15: create/reset the single public demo visitor login. The
+  // password comes back in this response only, because the manager
+  // needs it to share — it belongs to a read-only account.
+  $('demo-acct-btn').addEventListener('click', async () => {
+    const msg = $('demo-acct-msg');
+    try {
+      const r = await api('/staff/demo-account', { method: 'POST', body: {} });
+      // No list reload here (same rule as Set password): the reload
+      // would wipe the very password the manager needs to copy.
+      msg.innerHTML = `Demo login ready — login name <strong>demo</strong> · password <strong>${esc(r.password)}</strong>. Post these two publicly so visitors can look around; they cannot change anything.`;
+    } catch (e) { msg.textContent = e.message; }
+  });
 }
 async function loadReports() {
   const period = 'dinner';
@@ -1363,6 +1653,9 @@ async function loadSettingsTab() {
     <h3>Sign-in lockout</h3>
     <p class="muted">How many wrong passwords in a row lock a staff account, so staff are not sent back to a manager over a simple typo. A locked account stays locked for ${s.lockout_minutes || 15} minutes, or until a manager resets its password under Staff &amp; roster. Changes take effect immediately.</p>
     <label>Failed sign-in attempts before lockout <select id="set-attempts">${options}</select></label>
+    <h3>Password policy</h3>
+    <p class="muted">The shortest password anyone may set — at first-run setup, when a manager creates an account or sets a password, on the emailed-code reset, and when someone changes their own password in My Account. Longer minimums are stronger; existing passwords are not forced to change.</p>
+    <label>Minimum password length <select id="set-pwmin">${Array.from({ length: 13 }, (_, i) => i + 8).map((n) => `<option value="${n}" ${n === (s.password_min_length || 8) ? 'selected' : ''}>${n} characters</option>`).join('')}</select></label>
     <h3>Password reset email</h3>
     ${s.mail_configured
       ? '<p class="muted">Email sending is configured. Staff who forget a password can reset it from the sign-in screen with a code sent to the email on their account.</p>'
@@ -1370,7 +1663,7 @@ async function loadSettingsTab() {
     <button class="btn primary" id="set-save">Save</button> <span id="set-msg" class="muted"></span>`;
   $('set-save').addEventListener('click', async () => {
     try {
-      state.settings = await api('/settings', { method: 'PATCH', body: { alcohol_enabled: $('set-alcohol').checked, login_attempts: Number($('set-attempts').value) } });
+      state.settings = await api('/settings', { method: 'PATCH', body: { alcohol_enabled: $('set-alcohol').checked, login_attempts: Number($('set-attempts').value), password_min_length: Number($('set-pwmin').value) } });
       $('set-msg').textContent = 'Saved.';
     } catch (e) { $('set-msg').textContent = e.message; }
   });

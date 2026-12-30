@@ -427,3 +427,71 @@ create table if not exists password_resets (
 create index if not exists password_resets_staff_idx on password_resets(staff_id);
 
 grant all privileges on password_resets to service_role;
+
+-- =====================================================================
+-- Wave 15 additions (additive; safe to run after the Waves 1–10 schema)
+-- PARENT: run this block in the Supabase SQL Editor before deploying
+-- the Wave 15 code. Everything is idempotent (if not exists / drop +
+-- re-add constraint), matching the earlier waves' pattern.
+-- =====================================================================
+
+-- Account & security center: the authenticator secret lives on the
+-- account row (nullable; set at enrollment, cleared on disable or
+-- manager reset). Only the fact that 2FA is on (totp_enabled) ever
+-- leaves the API — the secret itself is never returned.
+alter table staff_accounts add column if not exists totp_secret text;
+alter table staff_accounts add column if not exists totp_enabled boolean not null default false;
+
+-- The protected owner account: the first manager created at setup.
+-- No other account — including other managers — can change the
+-- owner's password, email, or two-factor settings, and the owner's
+-- own password change requires a second factor (API-enforced).
+alter table staff_accounts add column if not exists is_owner boolean not null default false;
+
+-- The demo visitor role: a single read-only login the owner can
+-- share in public for exploration. The API refuses every mutation
+-- for this role.
+alter table staff_accounts drop constraint if exists staff_accounts_role_check;
+alter table staff_accounts add constraint staff_accounts_role_check
+  check (role in ('server','kitchen','manager','kiosk','demo'));
+
+-- The password policy: minimum length for every new password
+-- (manager-set 8–20, default 8), enforced by the API at setup, staff
+-- creation, emailed-code reset, and change-my-password.
+alter table facility_settings add column if not exists password_min_length int not null default 8;
+
+-- Two-factor login challenges: one row per pending challenge. Only
+-- the SHA-256 hash of the challenge token is stored; a row is live
+-- while used_at is null and expires_at (5 minutes out) is ahead.
+-- attempts counts wrong codes; the challenge burns at 5.
+create table if not exists login_challenges (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references staff_accounts(id) on delete cascade,
+  token_hash text not null,
+  expires_at timestamptz not null,
+  attempts int not null default 0,
+  used_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists login_challenges_staff_idx on login_challenges(staff_id);
+create index if not exists login_challenges_token_idx on login_challenges(token_hash);
+
+-- Recovery codes: ten per enrollment, single-use. Only the SHA-256
+-- hash of the normalized code is stored; used_at marks the one use.
+create table if not exists totp_recovery_codes (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid not null references staff_accounts(id) on delete cascade,
+  code_hash text not null,
+  used_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists totp_recovery_codes_staff_idx on totp_recovery_codes(staff_id);
+
+-- Code purposes: password_resets now also carries the owner
+-- account's password-change confirmation codes, distinguished by
+-- purpose so the two flows never consume each other's codes.
+-- Existing rows are password resets.
+alter table password_resets add column if not exists purpose text not null default 'password_reset';
+
+grant all privileges on login_challenges to service_role;
+grant all privileges on totp_recovery_codes to service_role;
