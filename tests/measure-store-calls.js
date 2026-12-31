@@ -96,6 +96,21 @@ async function main() {
   const loginRes = await call('POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } });
   report('POST /login (success, no cookie carried)', loginRes);
 
+  // Wave 16: the rest of the sign-in family — the failure and
+  // identifier variants a latency investigation has to account for,
+  // not just the happy path.
+  store.reset();
+  const ghost = await call('POST', '/login', { body: { login_name: 'no-such-user', password: 'whatever-1' } });
+  report('POST /login (nonexistent user -> 401)', ghost);
+
+  store.reset();
+  const wrong = await call('POST', '/login', { body: { login_name: 'ben', password: 'not-the-password' } });
+  report('POST /login (wrong password -> 401; failure recorded + audited)', wrong);
+
+  store.reset();
+  const byEmail = await call('POST', '/login', { body: { login_name: 'ava@example.invalid', password: 'demo-server' } });
+  report('POST /login (email identifier -> 200)', byEmail);
+
   store.reset();
   const dash = await call('GET', '/reports/dashboard', { cookie: mgr });
   report('GET /reports/dashboard (2 orders today)', dash);

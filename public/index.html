@@ -37,7 +37,8 @@
   </aside>
   <div class="login-form-col">
   <section class="card narrow">
-    <div id="setup-box" hidden>
+    <div id="setup-box" class="setup-box" hidden>
+      <p class="setup-eyebrow">One-time setup</p>
       <h1>First run — create the first manager account</h1>
       <p class="muted">This ResiDine has no staff accounts yet, so there is nobody who can sign in. Create the first manager account below. The manager is the person who creates everyone else's logins — servers, kitchen staff, and other managers — from the manager screens. This first account can only be created once; as soon as it exists, this form goes away for good.</p>
       <label>Your full name <input id="setup-name" autocomplete="name"></label>
@@ -52,13 +53,12 @@
     </div>
     <div id="login-box">
     <h1 data-i18n="signin">Staff sign in</h1>
-    <p class="muted">Use your personal login. Demo logins — manager / demo-manager · ava / demo-server · kitchen / demo-kitchen · kiosk / demo-kiosk</p>
+    <p class="muted">Use your personal login name, or the email address on your account.</p>
     <p id="login-note" class="ok-note" hidden></p>
-    <label>Login name <input id="login-name" autocomplete="username"></label>
+    <label>Login name or email <input id="login-name" autocomplete="username"></label>
     <label>Password <input id="login-pass" type="password" autocomplete="current-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="login-pass">Show</button></label>
     <button id="login-btn" class="btn primary big" data-i18n="signin_btn">Sign in</button>
     <p id="login-error" class="error" role="alert"></p>
-    <p id="build-stamp" class="muted" aria-hidden="true"></p>
     <p><button id="forgot-btn" class="btn small" type="button">Forgot password?</button></p>
     </div>
     <div id="totp-box" hidden>
@@ -383,18 +383,5 @@
 
 <script src="/viewkit.js"></script>
 <script src="/app.js"></script>
-<script>
-// Wave 13 diagnostic beacon (stage 1 of 2): this inline script runs only
-// if the browser actually executes the page's own code. It writes the
-// first half of the build stamp under the sign-in button; app.js appends
-// the second half when it boots. Both halves present = all page code
-// ran. Only this half = app.js did not run. Neither = the browser is
-// showing a stale cached page, not this one.
-(function () {
-  window.__rdInline = true;
-  var el = document.getElementById('build-stamp');
-  if (el) el.textContent = 'build check: page code OK';
-})();
-</script>
 </body>
 </html>

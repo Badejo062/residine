@@ -1,4 +1,4 @@
-// ResiDine service worker (Wave 13: self-healing).
+// ResiDine service worker (Wave 13: self-healing; Wave 16: shell v15).
 // The shell cache exists only so screens open fast when the network is
 // slow or gone. Orders are NEVER cached or faked offline — a send only
 // counts when the server confirms it (see plan §7, Limit 5).
@@ -10,7 +10,12 @@
 // shell, and (b) is network-first for pages and code, so a cached
 // script can never be served twice — the fresh copy always wins when
 // the network answers, and the cache is only the offline fallback.
-const CACHE = 'residine-shell-v14';
+//
+// Wave 16 note: the Wave 13 build-stamp beacon that diagnosed the
+// dead-page incident is retired (the incident is closed and its root
+// cause is pinned by the Wave 14 shared-scope tests); this worker's
+// self-healing behavior is unchanged.
+const CACHE = 'residine-shell-v15';
 const SHELL = ['/', '/styles.css', '/app.js', '/viewkit.js', '/manifest.json', '/board.html', '/board.js'];
 
 self.addEventListener('install', (e) => {

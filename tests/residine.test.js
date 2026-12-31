@@ -1630,7 +1630,13 @@ describe('Wave 11 store-call budgets', () => {
     assert.equal(res.status, 200);
     // Wave 15 deliberate budget change: a successful sign-in now also
     // writes its login_success audit row (+1 store call).
-    assert.ok(store.counts.total <= 7, `login used ${store.counts.total} store calls (budget 7, was 6 before the Wave 15 audit row)`);
+    // Wave 16 deliberate budget change: sign-in now reads the settings
+    // row only (loginSettings — no demo-manifest derivation, −2 calls
+    // on this store), so the budget tightens from 7 to the measured 5:
+    // account lookup, settings row, success update, session insert,
+    // audit insert. The two inserts now also run concurrently, which
+    // shortens the sequential chain without changing the count.
+    assert.ok(store.counts.total <= 5, `login used ${store.counts.total} store calls (budget 5, was 7 through Wave 15)`);
   });
 
   test('GET /me is account-only (session + staff, nothing else)', async () => {
@@ -1710,7 +1716,10 @@ describe('Wave 11 store-call budgets', () => {
     const res = await fcall('POST', '/login', { body: { login_name: 'mgr', password: 'long-enough' } });
     assert.equal(res.status, 200);
     // Wave 15 deliberate budget change: +1 for the login_success audit row.
-    assert.ok(freshStore.counts.total <= 6, `fresh-store login used ${freshStore.counts.total} store calls (budget 6, was 5 before the Wave 15 audit row)`);
+    // Wave 16: the settings-row-only read trims one more call (no
+    // demo-manifest derivation on the sign-in path), so the budget
+    // tightens from 6 to the measured 5.
+    assert.ok(freshStore.counts.total <= 5, `fresh-store login used ${freshStore.counts.total} store calls (budget 5, was 6 through Wave 15)`);
   });
 });
 
@@ -1792,55 +1801,52 @@ describe('Wave 12 frontend resilience (source-level)', () => {
   });
 });
 
-// ---------- Wave 13: diagnostic beacon + self-healing service worker (source-level) ----------
-// The live sign-in page rendered in full in real browsers while its
-// JavaScript never ran — identical files, valid syntax, no CSP — so
-// Wave 13 makes the page report where execution stops, in plain sight,
-// with no developer tools: an inline script writes the first half of a
-// build stamp, app.js appends the second half at boot. The worker is
-// rebuilt self-healing at the same time: it deletes every existing
+// ---------- Wave 13: self-healing service worker; Wave 16: beacon retired (source-level) ----------
+// Wave 13 rebuilt the worker self-healing — it deletes every existing
 // cache on install and serves pages and code network-first, so a bad
-// cached script can never be served twice. As with Wave 12, this suite
-// has no DOM or worker harness for the frontend, so the checks are
-// source-level by design: they pin the exact properties the diagnosis
-// and the healing depend on.
-describe('Wave 13 diagnostic beacon + self-healing worker (source-level)', () => {
+// cached script can never be served twice — and added a two-stage
+// build stamp (an inline beacon plus a boot-time append) so the page
+// could report where execution stopped. The stamp did its job: it
+// isolated the fault, Wave 14 fixed the root cause (a shared-scope
+// name collision, now pinned by the Wave 14 tests), and the incident
+// is closed. Wave 16 retires the beacon — the owner's correction
+// takes diagnostic text off the sign-in screen for good — while the
+// self-healing worker stays. As with Wave 12, this suite has no DOM
+// or worker harness for the frontend, so the checks are source-level
+// by design.
+describe('Wave 13 self-healing worker + Wave 16 beacon retirement (source-level)', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const indexSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   const appSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
   const swSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
 
-  test('sign-in view carries the build-stamp element under the login error line', () => {
-    assert.ok(indexSrc.includes('<p id="build-stamp" class="muted" aria-hidden="true"></p>'),
-      'the build-stamp element is present with its exact markup');
-    const loginBoxAt = indexSrc.indexOf('id="login-box"');
-    const errorAt = indexSrc.indexOf('id="login-error"');
-    const stampAt = indexSrc.indexOf('id="build-stamp"');
-    assert.ok(loginBoxAt !== -1 && errorAt > loginBoxAt && stampAt > errorAt,
-      'the stamp sits inside #login-box, below the login error line');
+  test('Wave 16: the build stamp and inline beacon are retired from the sign-in view', () => {
+    assert.ok(!indexSrc.includes('build-stamp'), 'no build-stamp element remains in index.html');
+    assert.ok(!indexSrc.includes('__rdInline'), 'the inline beacon script is gone');
+    assert.ok(!indexSrc.includes('page code OK'), 'no stamp text remains in index.html');
+    assert.ok(!appSrc.includes('app code OK'), 'app.js no longer appends a stamp stage');
+    assert.ok(!appSrc.includes('build-stamp'), 'app.js no longer looks the stamp element up');
   });
 
-  test('inline beacon script is the last script before </body> and writes stage 1', () => {
-    assert.ok(indexSrc.includes('window.__rdInline = true;'), 'the inline beacon sets its window flag');
-    assert.ok(indexSrc.includes("'build check: page code OK'"), 'the inline beacon writes the stage-1 stamp text');
-    const appTagAt = indexSrc.indexOf('<script src="/app.js"></script>');
-    const beaconAt = indexSrc.indexOf('window.__rdInline = true;');
-    const bodyEndAt = indexSrc.lastIndexOf('</body>');
-    assert.ok(appTagAt !== -1 && beaconAt > appTagAt && beaconAt < bodyEndAt,
-      'the inline beacon runs after the app.js tag and before the body closes');
+  test('Wave 16: the sign-in view carries no demo-login hints', () => {
+    assert.ok(!indexSrc.includes('Demo logins'), 'the demo-login hint line is gone');
+    assert.ok(!indexSrc.includes('demo-manager'), 'no demo password is printed on the sign-in view');
+    assert.ok(!indexSrc.includes('demo-server'), 'no demo password is printed on the sign-in view');
+    assert.ok(!indexSrc.includes('demo-kitchen'), 'no demo password is printed on the sign-in view');
+    assert.ok(!indexSrc.includes('demo-kiosk'), 'no demo password is printed on the sign-in view');
   });
 
-  test('app.js completes the stamp at boot (stage 2)', () => {
-    const bootAt = appSrc.indexOf('async function boot()');
-    const stampAt = appSrc.indexOf("' · app code OK'");
-    assert.ok(bootAt !== -1 && stampAt > bootAt, 'the stamp append lives inside boot()');
-    assert.ok(appSrc.includes("const stampEl = $('build-stamp');"), 'boot() looks the stamp element up');
-    assert.ok(appSrc.includes('if (stampEl)'), 'the append is guarded on the element existing');
+  test('Wave 16: the sign-in view is sign-in plus the recovery entry; setup stands apart', () => {
+    assert.ok(indexSrc.includes('Login name or email'), 'the identifier field accepts a login name or an email');
+    assert.ok(indexSrc.includes('id="forgot-btn"'), 'the forgot-password entry remains on the sign-in view');
+    assert.ok(indexSrc.includes('id="reset-box"'), 'the single recovery view remains');
+    assert.ok(indexSrc.includes('class="setup-box"'), 'the one-time setup form carries its separated styling');
+    assert.ok(indexSrc.includes('One-time setup'), 'the one-time setup form is labeled as such');
   });
 
-  test('service worker is v12 and deletes every cache on install before precaching', () => {
-    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v14';"), 'the cache name is residine-shell-v14');
+  test('service worker deletes every cache on install before precaching', () => {
+    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v15';"), 'the cache name is residine-shell-v15');
     const installAt = swSrc.indexOf("addEventListener('install'");
     const deleteAllAt = swSrc.indexOf('keys.map((k) => caches.delete(k))', installAt);
     const precacheAt = swSrc.indexOf('c.addAll(SHELL)', installAt);
@@ -2205,5 +2211,91 @@ describe('Wave 15 account & security center', () => {
     assert.equal(reqB.status, 200);
     assert.equal(reqB.body.sent, false);
     assert.equal(reqB.body.mail_configured, false);
+  });
+});
+
+// ---------- Wave 16: sign-in & account-structure correction ----------
+// The owner's correction (December 30, 2026): the front page is
+// sign-in only — account things live inside the app. The sign-in
+// identifier now accepts the account's login name OR its email
+// address (the benchmark pattern), resolved server-side with the
+// same lockout, failure counting, and audit behavior either way.
+describe('Wave 16 sign-in correction', () => {
+  function makeApp16() {
+    const store = createMemoryStore(buildSeed());
+    return { a: createApp(store), store };
+  }
+  async function call16(a, method, path, { cookie, body } = {}) {
+    return a.handle({ method, url: `http://x/api${path}`, headers: cookie ? { cookie } : {}, body: body || {} });
+  }
+
+  test('sign in by email address works and lands on the same account', async () => {
+    const { a } = makeApp16();
+    const res = await call16(a, 'POST', '/login', { body: { login_name: 'ava@example.invalid', password: 'demo-server' } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.full_name, 'Ava (Demo Server)');
+    const cookie = res.headers['Set-Cookie'].split(';')[0];
+    const me = await call16(a, 'GET', '/me', { cookie });
+    assert.equal(me.status, 200);
+    assert.equal(me.body.email, 'ava@example.invalid');
+  });
+
+  test('sign in by email is case-insensitive and trims whitespace', async () => {
+    const { a } = makeApp16();
+    const res = await call16(a, 'POST', '/login', { body: { login_name: '  Ava@Example.INVALID ', password: 'demo-server' } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.full_name, 'Ava (Demo Server)');
+  });
+
+  test('sign in by login name still works; the identifier alias is accepted', async () => {
+    const { a } = makeApp16();
+    const byName = await call16(a, 'POST', '/login', { body: { login_name: 'ava', password: 'demo-server' } });
+    assert.equal(byName.status, 200);
+    const byAlias = await call16(a, 'POST', '/login', { body: { identifier: 'ava@example.invalid', password: 'demo-server' } });
+    assert.equal(byAlias.status, 200, JSON.stringify(byAlias.body));
+  });
+
+  test('a wrong password given by email counts toward the same lockout', async () => {
+    const { a } = makeApp16();
+    for (let i = 0; i < 5; i++) {
+      const r = await call16(a, 'POST', '/login', { body: { login_name: 'ben@example.invalid', password: 'nope-nope' } });
+      assert.ok([401, 423].includes(r.status), `attempt ${i + 1}: ${r.status}`);
+    }
+    const locked = await call16(a, 'POST', '/login', { body: { login_name: 'ben', password: 'demo-server' } });
+    assert.equal(locked.status, 423, 'failures recorded by email lock the account for login-name sign-in too');
+  });
+
+  test('an email shared by two accounts signs nobody in', async () => {
+    const store = createMemoryStore();
+    const a = createApp(store);
+    const hash = auth.hashPassword('shared-pass-1');
+    await store.insert('staff_accounts', { full_name: 'One', login_name: 'one', email: 'shared@example.org', password_hash: hash, role: 'server', active: true, failed_attempts: 0, locked_until: null });
+    await store.insert('staff_accounts', { full_name: 'Two', login_name: 'two', email: 'shared@example.org', password_hash: hash, role: 'server', active: true, failed_attempts: 0, locked_until: null });
+    const res = await call16(a, 'POST', '/login', { body: { login_name: 'shared@example.org', password: 'shared-pass-1' } });
+    assert.equal(res.status, 401, 'an ambiguous email is treated as a login-name attempt');
+    assert.equal(res.headers['Set-Cookie'], undefined, 'no session is issued');
+    // Each account still signs in by its own login name.
+    assert.equal((await call16(a, 'POST', '/login', { body: { login_name: 'one', password: 'shared-pass-1' } })).status, 200);
+    assert.equal((await call16(a, 'POST', '/login', { body: { login_name: 'two', password: 'shared-pass-1' } })).status, 200);
+  });
+
+  test('account surfaces require a session — only sign-in and recovery are pre-login', async () => {
+    const { a } = makeApp16();
+    for (const [method, path] of [
+      ['GET', '/me'], ['GET', '/my-account'],
+      ['POST', '/my-account/password'], ['POST', '/my-account/email'],
+      ['POST', '/my-account/totp/enroll'], ['POST', '/my-account/totp/activate'],
+      ['GET', '/staff'], ['GET', '/audit'], ['PATCH', '/settings'],
+    ]) {
+      const res = await call16(a, method, path, { body: {} });
+      assert.equal(res.status, 401, `${method} ${path} without a session should be 401, got ${res.status}`);
+    }
+    // The pre-login surface is exactly: setup state, sign-in, and the
+    // two generic recovery routes. (GET /settings stays public by
+    // design — the sign-in screen reads facility configuration at
+    // boot; it carries no account data.)
+    assert.equal((await call16(a, 'GET', '/setup/state')).status, 200);
+    assert.equal((await call16(a, 'POST', '/password-reset/request', { body: { login_name: 'ava' } })).status, 200);
+    assert.equal((await call16(a, 'POST', '/password-reset/confirm', { body: { login_name: 'ava', code: '000000', new_password: 'long-enough-1' } })).status, 400);
   });
 });

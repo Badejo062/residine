@@ -128,6 +128,12 @@ table.grid th,table.grid td{border-bottom:1px solid var(--line);padding:.5rem;te
 .login-points{list-style:none;margin:0;padding:0;display:grid;gap:.55rem}
 .login-points li{display:flex;gap:.6rem;align-items:center;font-weight:600;font-size:1.02rem}
 .login-points .ic{color:var(--accent-2);width:24px;height:24px}
+/* Wave 16: the one-time first-run setup form is visually separate
+   from the sign-in form it temporarily replaces — a dashed outline
+   and an eyebrow label mark it as setup, not sign-in. It exists only
+   while no staff account exists; after that it never renders. */
+.setup-box{border:2px dashed var(--accent);border-radius:var(--radius);padding:1rem 1.1rem;background:var(--accent-soft)}
+.setup-eyebrow{margin:0 0 .3rem;font-size:.78rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
 .login-form-col{display:flex;flex-direction:column;gap:1.1rem}
 .login-form-col .card{margin-bottom:0}
 .login-form-col .card.narrow{max-width:none;margin:0}

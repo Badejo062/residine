@@ -199,11 +199,6 @@ function residentCard(r, actionsHtml) {
 
 // ---------------- Boot / auth ----------------
 async function boot() {
-  // Wave 13 diagnostic beacon (stage 2 of 2): complete the build stamp
-  // the inline script in index.html started. Reaching this line proves
-  // app.js loaded and executed; see the stamp legend in index.html.
-  const stampEl = $('build-stamp');
-  if (stampEl) stampEl.textContent += ' · app code OK';
   // Wave 11: settings and session are independent — fetch them in
   // parallel instead of one after the other, and let each land when
   // it lands. Outcomes are unchanged: settings failure is retried
@@ -375,7 +370,11 @@ $('forgot-btn').addEventListener('click', () => {
   $('login-box').hidden = true;
   $('reset-box').hidden = false;
   resetToStep(1);
-  $('reset-login').value = $('login-name').value.trim();
+  // Wave 16: sign-in accepts an email as the identifier, but the
+  // recovery view works by login name — prefill only a login name,
+  // never an email, so the code request is aimed at the right field.
+  const ident = $('login-name').value.trim();
+  $('reset-login').value = ident.includes('@') ? '' : ident;
   $('reset-login').focus();
 });
 $('reset-back-btn').addEventListener('click', () => {
