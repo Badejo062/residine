@@ -538,3 +538,40 @@ img,svg,video{max-width:100%}
   .view{padding:.9rem}
   .allergen-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
 }
+
+/* ---------- Phase 3: floor plan, dish photos, kitchen extras,
+   connection state (RD-157..RD-166) ---------- */
+.floor-plan{position:relative;height:420px;border:1px dashed var(--line);border-radius:14px;background:
+  linear-gradient(0deg,rgba(29,59,42,.045) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(29,59,42,.045) 1px,transparent 1px);
+  background-size:32px 32px;background-color:#fbfdfb;margin:.4rem 0 .8rem;overflow:hidden}
+.fp-chip{position:absolute;transform:translate(-50%,-50%);min-width:64px;min-height:52px;border:2px solid var(--line);border-radius:12px;background:#fff;box-shadow:var(--shadow-sm);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:.25rem .4rem;cursor:pointer;font:inherit;text-align:center;touch-action:none}
+.fp-chip .fp-label{font-weight:800;font-size:.92rem;line-height:1.1}
+.fp-chip .fp-meta{font-size:.72rem;font-weight:700;color:var(--muted,#5a6b5f)}
+.fp-chip .fp-attn{font-size:.72rem;font-weight:800;color:var(--warn-deep)}
+.fp-chip.shape-round{border-radius:50%;min-width:58px;min-height:58px}
+.fp-chip.shape-square{border-radius:8px}
+.fp-chip.shape-booth{border-radius:18px 18px 8px 8px}
+.fp-chip.shape-bar{border-radius:999px;min-width:88px;min-height:44px}
+.fp-chip.st-free{border-color:#bcd2c2;background:#f2f8f3}
+.fp-chip.st-ordering{border-color:var(--amber);background:#fffdf4}
+.fp-chip.st-sent,.fp-chip.st-preparing{border-color:#5b93cc;background:#f2f7fd}
+.fp-chip.st-ready{border-color:var(--ok);background:#f0f9f1}
+.fp-chip.st-served{border-color:var(--brand-3);background:var(--brand-soft)}
+.fp-chip.attention{box-shadow:0 0 0 3px var(--warn-soft),0 0 0 5px var(--warn)}
+.fp-chip.dragging{opacity:.85;z-index:5;cursor:grabbing}
+.fp-chip:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.fp-chip[draggable="true"]{cursor:grab}
+.fp-tray{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;border:1px dashed var(--line);border-radius:12px;padding:.5rem .6rem;margin:0 0 .8rem;background:#fff}
+.fp-tray .fp-tray-label{font-weight:700;font-size:.85rem;color:var(--muted,#5a6b5f)}
+.fp-chip.in-tray{position:static;transform:none}
+.floor-attn{font-weight:800;color:var(--warn-deep)}
+.mi-photo{width:46px;height:46px;flex:none;border-radius:12px;object-fit:cover}
+.sub-note{font-weight:700;color:var(--brand)}
+.course-pick select{min-height:36px;padding:.15rem .3rem}
+.net-indicator{font-weight:800;font-size:.85rem;color:#cfe8d4}
+.net-indicator.is-offline{color:#ffb4ab}
+.allday-grid{display:flex;flex-wrap:wrap;gap:.45rem}
+.allday-chip{border:1px solid var(--line);border-radius:999px;padding:.25rem .7rem;background:#fff;font-size:.9rem}
+#kds-allday h3{margin:.2rem 0 .6rem}
+@media (max-width:640px){ .floor-plan{height:340px} .fp-chip{min-width:56px;min-height:48px} }

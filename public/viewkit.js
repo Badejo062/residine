@@ -62,7 +62,11 @@ function floorStates(tables, orders, opts = {}) {
       if (order && FLOOR_STATES[order.status]) state = order.status;
       if (opts.myPartyTableId && opts.myPartyTableId === t.id && (!order || order.status === 'served' || order.status === 'delivered')) state = 'ordering';
       const ageMin = order ? Math.max(0, Math.round((now - new Date(order.sent_at)) / 60000)) : null;
-      return { table: t, state, order, ageMin };
+      // Phase 3 (RD-163): needs-attention rides alongside the state
+      // (a diet-changed, now-blocked item) — it never replaces the
+      // state, it flags it, in color AND in words.
+      const attention = Boolean(order && order.diet_alert);
+      return { table: t, state, order, ageMin, attention };
     });
 }
 
@@ -73,9 +77,49 @@ function floorCardHtml(s, esc) {
     ? `<span class="ft-sub">Up to ${t.seats_max || '—'} seats</span>`
     : `<span class="ft-sub">${esc(s.order.meal_period || '')} · ${s.order.seats} seat${s.order.seats === 1 ? '' : 's'} · ${esc(s.order.server_name || '')}</span>` +
       `<span class="ft-age">${s.ageMin} min</span>`;
-  return `<button class="floor-table st-${s.state}" data-floor-table="${esc(t.id)}" style="--ft:${meta.color}" aria-label="${esc(t.label)} — ${meta.label}">
+  const attn = s.attention ? `<span class="ft-attn">⚠ Needs attention</span>` : '';
+  return `<button class="floor-table st-${s.state}${s.attention ? ' has-attn' : ''}" data-floor-table="${esc(t.id)}" style="--ft:${meta.color}" aria-label="${esc(t.label)} — ${meta.label}${s.attention ? ' — needs attention' : ''}">
     <span class="ft-label">${esc(t.label)}</span>
-    <span class="ft-state">${meta.label}</span>${detail}</button>`;
+    <span class="ft-state">${meta.label}</span>${detail}${attn}</button>`;
+}
+
+// ---------------- Phase 3: drag-and-drop floor plan (RD-163) ------
+// The plan view places each table at its stored position — percent
+// coordinates (0–100 of the plan area) in the Phase 1 pos_x/pos_y
+// fields. Chips carry the same live state color + wait time as the
+// grid. Pure string building, like the grid: app.js attaches the
+// pointer handlers (manager drag) and the keyboard nudge controls;
+// servers and the demo visitor get the same plan with no handlers.
+function floorPlanChipHtml(s, esc, editable, inTray = false) {
+  const meta = FLOOR_STATES[s.state];
+  const t = s.table;
+  const x = Math.min(100, Math.max(0, Number(t.pos_x)));
+  const y = Math.min(100, Math.max(0, Number(t.pos_y)));
+  const wait = s.order && s.state !== 'free' ? `<span class="fp-wait">${s.ageMin} min</span>` : '';
+  const attn = s.attention ? `<span class="fp-attn" title="Needs attention">⚠</span>` : '';
+  const pos = inTray ? '' : ` style="left:${x}%;top:${y}%;--ft:${meta.color}"`;
+  const style = inTray ? ` style="--ft:${meta.color}"` : pos;
+  return `<button type="button" class="floor-chip shape-${esc(t.shape || 'rectangle')} st-${s.state}${s.attention ? ' has-attn' : ''}${editable ? ' draggable' : ''}${inTray ? ' in-tray' : ''}" data-plan-table="${esc(t.id)}"${style} aria-label="${esc(t.label)} — ${meta.label}${s.attention ? ' — needs attention' : ''}${editable ? '. Drag to move, or focus and use the arrow keys.' : ''}" ${editable ? '' : `data-floor-table="${esc(t.id)}"`}>
+    <span class="fp-label">${esc(t.label)}</span>
+    <span class="fp-state">${meta.label}</span>${wait}${attn}</button>`;
+}
+function floorPlanHtml(states, esc, opts = {}) {
+  const editable = Boolean(opts.editable);
+  const venues = [];
+  for (const s of states) {
+    const v = s.table.venue || 'dining_room';
+    if (!venues.includes(v)) venues.push(v);
+  }
+  const venueName = (v) => ({ dining_room: 'Dining room', bistro: 'Bistro', cafe: 'Café' }[v] || v.replace(/_/g, ' '));
+  return venues.map((v) => {
+    const rows = states.filter((s) => (s.table.venue || 'dining_room') === v);
+    const placed = rows.filter((s) => s.table.pos_x != null && s.table.pos_y != null);
+    const unplaced = rows.filter((s) => s.table.pos_x == null || s.table.pos_y == null);
+    const tray = unplaced.length
+      ? `<div class="fp-tray"><span class="fp-tray-label">${esc(opts.unplacedLabel || 'Not placed yet:')}</span>${unplaced.map((s) => floorPlanChipHtml(s, esc, editable, true)).join('')}</div>`
+      : '';
+    return `<h3 class="floor-venue">${esc(venueName(v))}</h3><div class="floor-plan" data-plan-venue="${esc(v)}">${placed.map((s) => floorPlanChipHtml(s, esc, editable)).join('')}</div>${tray}`;
+  }).join('');
 }
 
 function floorGridHtml(states, esc) {
@@ -97,7 +141,7 @@ function floorListHtml(states, esc) {
     return `<button class="floor-row" data-floor-table="${esc(s.table.id)}">
       <span class="floor-dot" style="background:${meta.color}"></span>
       <strong>${esc(s.table.label)}</strong>
-      <span>${meta.label}</span>
+      <span>${meta.label}${s.attention ? ' · ⚠ Needs attention' : ''}</span>
       <span class="muted">${s.order ? `${esc(s.order.meal_period || '')} · ${s.order.seats} seat${s.order.seats === 1 ? '' : 's'} · ${esc(s.order.server_name || '')} · ${s.ageMin} min` : `Up to ${s.table.seats_max || '—'} seats`}</span>
     </button>`;
   }).join('')}</div>`;
@@ -290,6 +334,6 @@ function centsToDollars(cents) {
   return ((Number(cents) || 0) / 100).toFixed(2);
 }
 
-const viewkitApi = { initials, avatarColor, AVATAR_COLORS, FLOOR_STATES, floorStates, floorGridHtml, floorListHtml, checkConflicts, assessItem, allergenMatchToken, dollarsToCents, centsToDollars, STATUS_META, donutCss, barRowsHtml, emptyState };
+const viewkitApi = { initials, avatarColor, AVATAR_COLORS, FLOOR_STATES, floorStates, floorGridHtml, floorListHtml, floorPlanHtml, checkConflicts, assessItem, allergenMatchToken, dollarsToCents, centsToDollars, STATUS_META, donutCss, barRowsHtml, emptyState };
 if (typeof module !== 'undefined' && module.exports) module.exports = viewkitApi;
 if (typeof window !== 'undefined') window.ResiView = viewkitApi;

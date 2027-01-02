@@ -616,3 +616,44 @@ create table if not exists allergy_confirmations (
 grant all privileges on iddsi_mappings to service_role;
 grant all privileges on dietary_overrides to service_role;
 grant all privileges on allergy_confirmations to service_role;
+
+-- =====================================================================
+-- Phase 3 (January 2027) — Faster Service. ADDITIVE ONLY. New
+-- columns with defaults, one new index; no drops, no renames, no
+-- data changes. Safe to run on the live project: existing rows gain
+-- the defaults below (in particular client_key stays NULL on every
+-- existing order — only sends that carry a key are deduplicated).
+-- PARENT: run this block in the Supabase SQL Editor before deploying
+-- the Phase 3 code.
+-- =====================================================================
+
+-- RD-157: a dish's photo (data URL), with uploader and time — the
+-- resident-photo pattern (B-05) applied to menu items.
+alter table menu_items add column if not exists photo_data_url text;
+alter table menu_items add column if not exists photo_uploaded_by uuid references staff_accounts(id);
+alter table menu_items add column if not exists photo_uploaded_at timestamptz;
+
+-- RD-158: idempotent sends. A send may carry a client-generated
+-- key; the unique partial index is the database-level guarantee
+-- that a retried send can never create a second order. NULL keys
+-- (every historical order, and any keyless send) are unaffected.
+alter table orders add column if not exists client_key text;
+create unique index if not exists orders_client_key_uidx on orders (client_key) where client_key is not null;
+
+-- RD-159: the substitution record on an order item — what dish it
+-- was, when the swap happened, and who made it. The ticket prints
+-- "subbed: X → Y" from these fields.
+alter table order_items add column if not exists substituted_from_item_id uuid;
+alter table order_items add column if not exists substituted_from_name text not null default '';
+alter table order_items add column if not exists substituted_at timestamptz;
+alter table order_items add column if not exists substituted_by uuid references staff_accounts(id);
+
+-- RD-161: kitchen ticket age-warning thresholds (minutes) — when a
+-- ticket turns amber, then red. Defaults are the values the kitchen
+-- display has always used.
+alter table facility_settings add column if not exists kitchen_warn_minutes int not null default 10;
+alter table facility_settings add column if not exists kitchen_late_minutes int not null default 20;
+
+-- The Phase 3 columns live on tables already granted to
+-- service_role above; column-level grants are not needed for
+-- table-level grants, and the new index needs no grant.

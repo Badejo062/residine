@@ -28,7 +28,10 @@ function storeSet(key, value) {
   try { localStorage.setItem(key, value); } catch { /* the session copy above carries it */ }
 }
 // [safe-storage:end]
-const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: storeGet('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: storeGet('rd-large-text') === '1', cycleSel: null, challengeToken: null, account: null, enrolling: false, resetTimer: null, codeTimer: null, activeView: null, allergens: null, ownerGuardDismissed: false, iddsiData: null, iddsiMappings: { food: {}, liquid: {} } };
+const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: storeGet('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: storeGet('rd-large-text') === '1', cycleSel: null, challengeToken: null, account: null, enrolling: false, resetTimer: null, codeTimer: null, activeView: null, allergens: null, ownerGuardDismissed: false, iddsiData: null, iddsiMappings: { food: {}, liquid: {} },
+  // Phase 3: live digest (RD-162), kitchen sound (RD-161), and the
+  // offline draft / pending-send store (RD-166).
+  liveDigest: null, kdsSound: storeGet('rd-kds-sound') === '1', kdsSnapshot: {}, sendKey: null, sendKeySig: null, draftChecked: false, online: typeof navigator === 'undefined' ? true : navigator.onLine !== false };
 const money = (cents) => `$${((cents || 0) / 100).toFixed(2)}`;
 
 // B-08: Spanish toggle for staff screens. Static screen chrome is
@@ -48,7 +51,8 @@ const I18N = {
     photo_for: 'Photo for', upload_photo: 'Upload photo', choose_image_first: 'Choose an image file first.', consent_required: 'Consent must be confirmed before a photo can be stored.', consent_text: 'The resident or their representative has consented to this photo being stored for identity confirmation at the table.', confirm_remove_photo: 'Remove this resident’s photo?',
     price_dollars: 'Price (dollars)', missed_notyet: 'The cutoff for this meal has not passed yet in facility time, so nobody is flagged yet.', missed_heading: 'Missed-meal check', facility_time_title: 'Facility time', timezone_label: 'Time zone', meal_hours_title: 'Meal hours', meal_start: 'starts', meal_cutoff: 'cutoff',
     confirm_plan_reset: 'Reset the period for ALL plan accounts? Balances return to the plan allowance.', confirm_demo_remove: 'Remove all demo data? Only the flagged demo records are deleted — your own residents, menus, and staff stay exactly as they are.', confirm_cycle_delete: 'Delete this menu cycle and all its day assignments? Menu items themselves are not deleted.', review_note_label: 'Note for the server (optional)',
-    safety_safe: 'Safe', safety_caution: 'Caution', safety_blocked: 'Blocked', not_reviewed: 'Not reviewed', reviewed_by: 'Reviewed by', saving_reviews: 'Saving this form marks the record reviewed by you.', iddsi_food_label: 'IDDSI food level', iddsi_drink_label: 'IDDSI drink level', iddsi_dish_label: 'IDDSI level', iddsi_not_set: 'Not set', cautions_recorded: 'Caution recorded on the order:', override_reason_label: 'Reason (required — kept in the permanent override log)', override_reason_required: 'Type the reason for this override — it is kept in the permanent override log.', override_log_title: 'Permanent override log', override_log_note: 'Every manager override of a safety block, with its reason. This log cannot be edited or deleted in the app.', no_overrides: 'No overrides recorded.', col_when: 'When', col_who: 'Manager', col_resident: 'Resident', col_dish: 'Dish', col_reason: 'Reason', col_asked: 'Asked by', diet_alert_banner: 'Diet changed — now blocked, do not serve', resolve_flag: 'Resolve flag', resolve_reason_ph: 'Why may the kitchen proceed?', allergy_confirm: 'Confirm allergy items', allergy_confirmed_by: 'Allergy items confirmed by', mobility_label: 'Mobility needs', mobility_ph: 'e.g., wheelchair; needs a chair with arms', usual_table_label: 'Usual table', usual_seat_label: 'Usual seat', profile: 'Profile', order_history: 'Order history', no_orders_yet: 'No orders yet.', diet_summary: 'Diet summary', favorites_label: 'Favorites', iddsi_mapping_title: 'IDDSI mapping', iddsi_mapping_body: 'Legacy texture and liquid-thickness values are never mapped automatically. Assign each value in use its IDDSI level; until a value is mapped, orders involving it show a caution instead of a confirmed safe.', needs_mapping: 'Needs mapping', mapping_saved: 'Mapping saved.', col_value: 'Value in use', col_level: 'IDDSI level', unmapped: 'Not mapped', cautions_heading: 'Cautions — allowed, recorded on the order', blocked_heading: 'Blocked — manager override required' },
+    safety_safe: 'Safe', safety_caution: 'Caution', safety_blocked: 'Blocked', not_reviewed: 'Not reviewed', reviewed_by: 'Reviewed by', saving_reviews: 'Saving this form marks the record reviewed by you.', iddsi_food_label: 'IDDSI food level', iddsi_drink_label: 'IDDSI drink level', iddsi_dish_label: 'IDDSI level', iddsi_not_set: 'Not set', cautions_recorded: 'Caution recorded on the order:', override_reason_label: 'Reason (required — kept in the permanent override log)', override_reason_required: 'Type the reason for this override — it is kept in the permanent override log.', override_log_title: 'Permanent override log', override_log_note: 'Every manager override of a safety block, with its reason. This log cannot be edited or deleted in the app.', no_overrides: 'No overrides recorded.', col_when: 'When', col_who: 'Manager', col_resident: 'Resident', col_dish: 'Dish', col_reason: 'Reason', col_asked: 'Asked by', diet_alert_banner: 'Diet changed — now blocked, do not serve', resolve_flag: 'Resolve flag', resolve_reason_ph: 'Why may the kitchen proceed?', allergy_confirm: 'Confirm allergy items', allergy_confirmed_by: 'Allergy items confirmed by', mobility_label: 'Mobility needs', mobility_ph: 'e.g., wheelchair; needs a chair with arms', usual_table_label: 'Usual table', usual_seat_label: 'Usual seat', profile: 'Profile', order_history: 'Order history', no_orders_yet: 'No orders yet.', diet_summary: 'Diet summary', favorites_label: 'Favorites', iddsi_mapping_title: 'IDDSI mapping', iddsi_mapping_body: 'Legacy texture and liquid-thickness values are never mapped automatically. Assign each value in use its IDDSI level; until a value is mapped, orders involving it show a caution instead of a confirmed safe.', needs_mapping: 'Needs mapping', mapping_saved: 'Mapping saved.', col_value: 'Value in use', col_level: 'IDDSI level', unmapped: 'Not mapped', cautions_heading: 'Cautions — allowed, recorded on the order', blocked_heading: 'Blocked — manager override required',
+    plan_view: 'Plan', floor_drag_hint: 'Drag tables to arrange the room — positions save when you drop. Arrow keys move a focused table.', unplaced: 'Not placed yet:', needs_attention: 'Needs attention', add_photo: 'Add photo', dish_photo_for: 'Dish photo', items_added: 'Added to the order', items_not_added: 'Not added', reason_sold_out: 'Sold out (86’d)', reason_not_today: 'Not on today’s menu for this meal', usual_title: 'The usual', repeat_title: 'Same as last time', substitute: 'Substitute', sub_title: 'Substitute dish', subbed: 'Subbed', choose_sub: 'Choose the replacement dish', sub_done: 'Substitution saved.', undo: 'Undo last change', undo_done: 'Last kitchen change undone.', all_day: 'All-day count', all_day_items: 'items on today’s orders', kds_sound: 'Sounds', kitchen_times_title: 'Kitchen warning times', warn_at_label: 'Ticket turns amber at (minutes)', late_at_label: 'Ticket turns red at (minutes)', not_sent: 'Not sent', not_sent_body: 'No connection — this order is saved on this device only. It has NOT reached the kitchen.', pending_sends: 'Pending sends', retry_send: 'Retry send', discard: 'Discard', offline: 'Offline', online: 'Online', draft_found: 'Unsent draft found', draft_body: 'An order draft from earlier is saved on this device. Resume it to keep working on it, or discard it.', resume: 'Resume draft', pending_none: 'No pending sends.', send_saved_pending: 'Saved on this device — not sent yet.' },
   es: { signin: 'Inicio de sesión del personal', signin_btn: 'Iniciar sesión', family_menu: 'Menú familiar — vea los platos de esta semana', family_title: 'Menú para familias', family_note: 'Los valores nutricionales los ingresa el centro. Los artículos marcados como "no ingresado" no tienen valores registrados.', tab_orders: 'Mis pedidos', tab_table: 'Mesa nueva', tab_residents: 'Residentes', tab_preorders: 'Pedidos anticipados', tab_handover: 'Entrega de turno', tab_menu: 'Menú', tab_staff: 'Personal y turnos', tab_plans: 'Planes de comida', tab_reports: 'Informes', tab_settings: 'Ajustes', kitchen_now: 'Cocina ahora', my_orders: 'Mis pedidos de hoy', preorders_title: 'Pedidos anticipados — planifique una comida', preorders_note: 'Elija un residente, una fecha y una comida. Un gerente revisa cada pedido anticipado antes de que llegue a la cocina.', po_save: 'Guardar pedido anticipado', po_submit: 'Guardar y enviar a revisión del gerente', po_mine: 'Mis pedidos anticipados', handover_title: 'Notas de entrega de turno', handover_new: 'Nueva nota para el siguiente turno', handover_add: 'Agregar nota', course: 'Tiempo para los próximos platos', order_type: 'Tipo de pedido', voice: 'Nota de voz / repetir', review: 'Revisar', send: 'Enviar todo el pedido a la cocina', kds_load: 'Carga de cocina', kds_tickets: 'Tickets (más antiguos primero)', station: 'Estación', venue: 'Lugar', self_title: 'Pida su comida', self_note: 'Encuentre su nombre, elija sus platos y envíe. Si un plato no es adecuado para su registro dietético, un miembro del personal le ayudará a elegir otro.', self_where: '¿Dónde comerá?', meal: 'Comida', self_send: 'Enviar mi pedido',
     view_server: 'Vista del mesero', view_kitchen: 'Vista de cocina', view_manager: 'Vista del gerente', back: 'Atrás', my_account: 'Mi cuenta', resident_lookup: 'Buscar residentes', board86: 'Tablero 86 — toque para marcar agotado / disponible', search_resident: 'Buscar residente', service_date: 'Fecha de servicio', your_name_apt: 'Su nombre o número de apartamento',
     close: 'Cerrar', cancel: 'Cancelar', save: 'Guardar', saved: 'Guardado.', remove: 'Quitar', add: 'Agregar', dlg_ok: 'Aceptar', loading: 'Cargando…', pw_show: 'Mostrar', pw_hide: 'Ocultar',
@@ -61,7 +65,8 @@ const I18N = {
     photo_for: 'Foto de', upload_photo: 'Subir foto', choose_image_first: 'Primero elija un archivo de imagen.', consent_required: 'Debe confirmarse el consentimiento antes de guardar una foto.', consent_text: 'El residente o su representante ha consentido que esta foto se guarde para confirmar su identidad en la mesa.', confirm_remove_photo: '¿Eliminar la foto de este residente?',
     price_dollars: 'Precio (dólares)', missed_notyet: 'La hora límite de esta comida aún no ha pasado en la hora del centro, así que todavía no se marca a nadie.', missed_heading: 'Control de comidas perdidas', facility_time_title: 'Hora del centro', timezone_label: 'Zona horaria', meal_hours_title: 'Horario de comidas', meal_start: 'empieza', meal_cutoff: 'límite',
     confirm_plan_reset: '¿Restablecer el período para TODAS las cuentas de planes? Los saldos vuelven a la asignación del plan.', confirm_demo_remove: '¿Eliminar todos los datos de demostración? Solo se eliminan los registros marcados como demostración — sus propios residentes, menús y personal quedan exactamente como están.', confirm_cycle_delete: '¿Eliminar este ciclo de menú y todas sus asignaciones de días? Los platos en sí no se eliminan.', review_note_label: 'Nota para el mesero (opcional)',
-    safety_safe: 'Seguro', safety_caution: 'Precaución', safety_blocked: 'Bloqueado', not_reviewed: 'Sin revisar', reviewed_by: 'Revisado por', saving_reviews: 'Guardar este formulario marca el registro como revisado por usted.', iddsi_food_label: 'Nivel IDDSI de alimentos', iddsi_drink_label: 'Nivel IDDSI de bebidas', iddsi_dish_label: 'Nivel IDDSI', iddsi_not_set: 'Sin asignar', cautions_recorded: 'Precaución registrada en el pedido:', override_reason_label: 'Motivo (obligatorio — se guarda en el registro permanente de autorizaciones)', override_reason_required: 'Escriba el motivo de esta autorización — se guarda en el registro permanente.', override_log_title: 'Registro permanente de autorizaciones', override_log_note: 'Cada autorización de un gerente sobre un bloqueo de seguridad, con su motivo. Este registro no se puede editar ni eliminar en la aplicación.', no_overrides: 'No hay autorizaciones registradas.', col_when: 'Cuándo', col_who: 'Gerente', col_resident: 'Residente', col_dish: 'Plato', col_reason: 'Motivo', col_asked: 'Solicitado por', diet_alert_banner: 'La dieta cambió — ahora está bloqueado, no servir', resolve_flag: 'Resolver marca', resolve_reason_ph: '¿Por qué puede continuar la cocina?', allergy_confirm: 'Confirmar platos con alérgenos', allergy_confirmed_by: 'Platos con alérgenos confirmados por', mobility_label: 'Necesidades de movilidad', mobility_ph: 'p. ej., silla de ruedas; necesita una silla con brazos', usual_table_label: 'Mesa habitual', usual_seat_label: 'Asiento habitual', profile: 'Perfil', order_history: 'Historial de pedidos', no_orders_yet: 'Aún no hay pedidos.', diet_summary: 'Resumen de la dieta', favorites_label: 'Favoritos', iddsi_mapping_title: 'Asignación IDDSI', iddsi_mapping_body: 'Los valores antiguos de textura y espesor de líquidos nunca se asignan automáticamente. Asigne a cada valor en uso su nivel IDDSI; hasta que un valor esté asignado, los pedidos que lo incluyan muestran una precaución en lugar de un seguro confirmado.', needs_mapping: 'Necesita asignación', mapping_saved: 'Asignación guardada.', col_value: 'Valor en uso', col_level: 'Nivel IDDSI', unmapped: 'Sin asignar', cautions_heading: 'Precauciones — permitido, registrado en el pedido', blocked_heading: 'Bloqueado — se requiere autorización del gerente' },
+    safety_safe: 'Seguro', safety_caution: 'Precaución', safety_blocked: 'Bloqueado', not_reviewed: 'Sin revisar', reviewed_by: 'Revisado por', saving_reviews: 'Guardar este formulario marca el registro como revisado por usted.', iddsi_food_label: 'Nivel IDDSI de alimentos', iddsi_drink_label: 'Nivel IDDSI de bebidas', iddsi_dish_label: 'Nivel IDDSI', iddsi_not_set: 'Sin asignar', cautions_recorded: 'Precaución registrada en el pedido:', override_reason_label: 'Motivo (obligatorio — se guarda en el registro permanente de autorizaciones)', override_reason_required: 'Escriba el motivo de esta autorización — se guarda en el registro permanente.', override_log_title: 'Registro permanente de autorizaciones', override_log_note: 'Cada autorización de un gerente sobre un bloqueo de seguridad, con su motivo. Este registro no se puede editar ni eliminar en la aplicación.', no_overrides: 'No hay autorizaciones registradas.', col_when: 'Cuándo', col_who: 'Gerente', col_resident: 'Residente', col_dish: 'Plato', col_reason: 'Motivo', col_asked: 'Solicitado por', diet_alert_banner: 'La dieta cambió — ahora está bloqueado, no servir', resolve_flag: 'Resolver marca', resolve_reason_ph: '¿Por qué puede continuar la cocina?', allergy_confirm: 'Confirmar platos con alérgenos', allergy_confirmed_by: 'Platos con alérgenos confirmados por', mobility_label: 'Necesidades de movilidad', mobility_ph: 'p. ej., silla de ruedas; necesita una silla con brazos', usual_table_label: 'Mesa habitual', usual_seat_label: 'Asiento habitual', profile: 'Perfil', order_history: 'Historial de pedidos', no_orders_yet: 'Aún no hay pedidos.', diet_summary: 'Resumen de la dieta', favorites_label: 'Favoritos', iddsi_mapping_title: 'Asignación IDDSI', iddsi_mapping_body: 'Los valores antiguos de textura y espesor de líquidos nunca se asignan automáticamente. Asigne a cada valor en uso su nivel IDDSI; hasta que un valor esté asignado, los pedidos que lo incluyan muestran una precaución en lugar de un seguro confirmado.', needs_mapping: 'Necesita asignación', mapping_saved: 'Asignación guardada.', col_value: 'Valor en uso', col_level: 'Nivel IDDSI', unmapped: 'Sin asignar', cautions_heading: 'Precauciones — permitido, registrado en el pedido', blocked_heading: 'Bloqueado — se requiere autorización del gerente',
+    plan_view: 'Plano', floor_drag_hint: 'Arrastre las mesas para organizar el salón — las posiciones se guardan al soltar. Las flechas del teclado mueven una mesa enfocada.', unplaced: 'Aún sin colocar:', needs_attention: 'Necesita atención', add_photo: 'Agregar foto', dish_photo_for: 'Foto del plato', items_added: 'Agregado al pedido', items_not_added: 'No agregado', reason_sold_out: 'Agotado (86)', reason_not_today: 'No está en el menú de hoy para esta comida', usual_title: 'Lo habitual', repeat_title: 'Igual que la última vez', substitute: 'Sustituir', sub_title: 'Sustituir plato', subbed: 'Sustituido', choose_sub: 'Elija el plato de reemplazo', sub_done: 'Sustitución guardada.', undo: 'Deshacer último cambio', undo_done: 'Último cambio de cocina deshecho.', all_day: 'Conteo del día', all_day_items: 'platos en los pedidos de hoy', kds_sound: 'Sonidos', kitchen_times_title: 'Tiempos de aviso de cocina', warn_at_label: 'El ticket se pone ámbar a los (minutos)', late_at_label: 'El ticket se pone rojo a los (minutos)', not_sent: 'No enviado', not_sent_body: 'Sin conexión — este pedido está guardado solo en este dispositivo. NO ha llegado a la cocina.', pending_sends: 'Envíos pendientes', retry_send: 'Reintentar envío', discard: 'Descartar', offline: 'Sin conexión', online: 'En línea', draft_found: 'Borrador sin enviar encontrado', draft_body: 'Hay un borrador de pedido de antes guardado en este dispositivo. Reanúdelo para seguir trabajando en él, o descártelo.', resume: 'Reanudar borrador', pending_none: 'No hay envíos pendientes.', send_saved_pending: 'Guardado en este dispositivo — aún no enviado.' },
 };
 // Phase 1 (RD-138): server error strings the client shows raw are
 // mapped here, so a Spanish session never surfaces an English error.
@@ -85,6 +90,11 @@ const ERR_ES = {
   'Resolving a diet-change flag needs a reason — it is kept with the ticket record.': 'Resolver una marca de cambio de dieta necesita un motivo — se guarda con el registro del ticket.',
   'Some items cannot be ordered for this resident because of their dietary record or meal plan. Please ask a staff member for help.': 'Algunos platos no se pueden pedir para este residente por su registro dietético o plan de comidas. Pida ayuda a un miembro del personal.',
   'Dietary hard stop: this pre-order conflicts with the resident dietary record. A manager override is required.': 'Bloqueo dietético: este pedido anticipado entra en conflicto con el registro dietético del residente. Se requiere la autorización de un gerente.',
+  'Hard stop: the substitute conflicts with a resident dietary record or meal plan. A manager override is required.': 'Bloqueo de seguridad: el sustituto entra en conflicto con el registro dietético o el plan de comidas de un residente. Se requiere la autorización de un gerente.',
+  'That dish is already on the ticket.': 'Ese plato ya está en el ticket.',
+  'The substitute dish no longer exists.': 'El plato sustituto ya no existe.',
+  'There is no recorded status change to undo on this order.': 'No hay ningún cambio de estado registrado para deshacer en este pedido.',
+  'The last change on this order was itself an undo — it cannot be undone.': 'El último cambio en este pedido ya fue un deshacer — no se puede deshacer.',
 };
 function t(key) {
   const dict = I18N[state.lang] || I18N.en;
@@ -99,6 +109,8 @@ function applyLang() {
   document.querySelectorAll('[data-i18n]').forEach((el) => { if (dict[el.dataset.i18n]) el.textContent = dict[el.dataset.i18n]; });
   $('lang-toggle').textContent = state.lang === 'en' ? 'ES' : 'EN';
   document.documentElement.lang = state.lang === 'es' ? 'es' : 'en';
+  renderKdsSoundToggle();
+  renderPendingIndicator();
 }
 
 // Wave 9: large-text mode for resident-facing surfaces (kiosk /
@@ -148,6 +160,150 @@ async function ensureAllergens() {
   return state.allergens;
 }
 function allergenName(a) { return state.lang === 'es' ? a.es : a.en; }
+
+// ---------------- Phase 3: offline drafts + pending sends (RD-166) --
+// The rules, kept exactly: an order counts as sent ONLY when the
+// server confirms it. If the connection drops mid-send, the send is
+// recorded on this device as PENDING — shown as "Not sent" — and a
+// retry reuses the SAME client_key, so the server can only ever
+// create one order for it (RD-158). Drafts (a party being built)
+// persist on the device and are offered back after a restart; a
+// draft is restored as a draft, never auto-sent.
+function newClientKey() {
+  const rand = (window.crypto && crypto.randomUUID)
+    ? crypto.randomUUID().replace(/-/g, '')
+    : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}`;
+  return `ck_${rand}`.slice(0, 60);
+}
+function loadPendingSends() {
+  try { const rows = JSON.parse(storeGet('rd-pending-sends', '[]')); return Array.isArray(rows) ? rows : []; }
+  catch { return []; }
+}
+function savePendingSends(rows) { storeSet('rd-pending-sends', JSON.stringify(rows)); }
+function addPendingSend(rec) {
+  const rows = loadPendingSends().filter((r) => r.client_key !== rec.client_key);
+  rows.push(rec);
+  savePendingSends(rows);
+  renderPendingIndicator();
+}
+function removePendingSend(clientKey) {
+  savePendingSends(loadPendingSends().filter((r) => r.client_key !== clientKey));
+  renderPendingIndicator();
+}
+function renderPendingIndicator() {
+  const btn = $('pending-btn');
+  const rows = loadPendingSends();
+  if (btn) {
+    btn.hidden = rows.length === 0;
+    btn.textContent = `⏳ ${t('pending_sends')}: ${rows.length}`;
+  }
+  const net = $('net-indicator');
+  if (net) {
+    net.hidden = false;
+    net.textContent = state.online ? `● ${t('online')}` : `● ${t('offline')}`;
+    net.classList.toggle('is-offline', !state.online);
+  }
+}
+function isNetworkError(e) {
+  // api() marks HTTP failures with a status; a fetch that never got
+  // an answer (airplane mode, dead Wi-Fi) has none.
+  return !e || e.status === undefined;
+}
+function saveDraft() {
+  if (!state.party) { storeSet('rd-draft', ''); return; }
+  try {
+    storeSet('rd-draft', JSON.stringify({
+      party: state.party, cart: state.cart,
+      orderType: ($('order-type') && $('order-type').value) || 'dine_in',
+      saved_at: new Date().toISOString(),
+    }));
+  } catch { /* storage refused — the in-memory order still works */ }
+}
+function loadDraft() {
+  try { const raw = storeGet('rd-draft', ''); const d = raw ? JSON.parse(raw) : null; return d && d.party && Array.isArray(d.cart) ? d : null; }
+  catch { return null; }
+}
+function clearDraft() { storeSet('rd-draft', ''); state.sendKey = null; state.sendKeySig = null; }
+/** The idempotency key for the current cart — stable across an
+ *  override retry of the same send, fresh when the cart changes. */
+function sendKeyForCart() {
+  const sig = JSON.stringify(state.cart.map((c) => [c.seat_id, c.menu_item_id, c.quantity, c.course || 1]));
+  if (!state.sendKey || state.sendKeySig !== sig) {
+    state.sendKey = newClientKey();
+    state.sendKeySig = sig;
+  }
+  return state.sendKey;
+}
+async function retryPendingSend(rec) {
+  const path = rec.kind === 'self' ? '/self-orders' : '/orders';
+  const sent = await api(path, { method: 'POST', body: rec.payload });
+  removePendingSend(rec.client_key);
+  return sent;
+}
+async function openPendingPanel() {
+  const rows = loadPendingSends();
+  const bodyHtml = rows.length ? rows.map((r) => `<div class="result-row"><div><strong>⏳ ${esc(t('not_sent'))}</strong> — ${esc(r.label || '')}<br><span class="muted">${esc(fmtDateTime(r.at))} · ${esc(t('send_saved_pending'))}</span></div>
+    <span><button class="btn small primary" data-pending-retry="${esc(r.client_key)}">${esc(t('retry_send'))}</button> <button class="btn small" data-pending-discard="${esc(r.client_key)}">${esc(t('discard'))}</button></span></div>`).join('')
+    : `<p class="muted">${esc(t('pending_none'))}</p>`;
+  await openDialog({ title: t('pending_sends'), bodyHtml, actions: [{ id: 'close', label: t('close'), cls: 'primary' }] });
+}
+function closeTopDialog() {
+  const btn = document.querySelector('#dlg-root [data-dlg-action]');
+  if (btn) btn.click();
+}
+document.addEventListener('click', async (ev) => {
+  const retryBtn = ev.target.closest ? ev.target.closest('[data-pending-retry]') : null;
+  const discardBtn = ev.target.closest ? ev.target.closest('[data-pending-discard]') : null;
+  if (discardBtn) {
+    removePendingSend(discardBtn.dataset.pendingDiscard);
+    closeTopDialog();
+    openPendingPanel();
+    return;
+  }
+  if (!retryBtn) return;
+  const rec = loadPendingSends().find((r) => r.client_key === retryBtn.dataset.pendingRetry);
+  if (!rec) return;
+  retryBtn.disabled = true;
+  try {
+    const sent = await retryPendingSend(rec);
+    closeTopDialog();
+    toast(t('order_sent'));
+    if (sent && sent.cautions && sent.cautions.length) {
+      toast(`${t('cautions_recorded')} ${sent.cautions[0].item_name}`, 'info', 7000);
+    }
+    if (rec.kind === 'table' && state.party && rec.payload.party_id === state.party.id) {
+      state.cart = []; state.party = null; state.seats = [];
+      clearDraft();
+      $('order-card').hidden = true; renderSeats();
+      document.querySelector('[data-tab="home"]').click(); loadServerHome();
+    }
+    if (rec.kind === 'self') {
+      state.selfCart = [];
+      if (state.selfKey === rec.client_key) state.selfKey = null;
+      renderSelfReview();
+      $('self-msg').textContent = t('order_sent');
+    }
+  } catch (e) {
+    if (isNetworkError(e)) { toast(`${t('not_sent')} — ${t('offline')}`, 'error'); retryBtn.disabled = false; }
+    else {
+      // A definitive server answer ends the pending state: a block
+      // goes back through the normal override flow (with the SAME
+      // key, so the override send cannot duplicate either),
+      // anything else is shown as the error it is.
+      removePendingSend(rec.client_key);
+      closeTopDialog();
+      if (e.status === 422 && e.data && e.data.blocked && rec.kind === 'table') {
+        state.lastBlocked = e.data.blocked;
+        state.overrideKey = rec.client_key;
+        $('override-detail').innerHTML = e.data.blocked.map((b) => `<p><strong>Seat ${b.seat_number} — ${esc(b.item_name)}</strong><br>${b.conflicts.map((c) => esc(c.detail)).join('<br>')}</p>`).join('');
+        $('override-reason').value = '';
+        $('override-modal').hidden = false;
+      } else { toast(e.message, 'error'); }
+    }
+  }
+});
+window.addEventListener('online', () => { state.online = true; renderPendingIndicator(); pollLive(); });
+window.addEventListener('offline', () => { state.online = false; renderPendingIndicator(); });
 
 // ---------------- Phase 2: IDDSI + safety levels (RD-147/RD-148) --
 // The IDDSI scales and the manager-confirmed legacy mappings come
@@ -438,7 +594,10 @@ function miArt(category) {
   return `<span class="mi-art ${cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${art}</svg></span>`;
 }
 function menuItemCard(i, attrs) {
-  return `<button class="menu-item ${i.is_86d || !i.available ? 'is86' : ''}" ${attrs} ${i.is_86d || !i.available ? 'disabled' : ''}>${miArt(i.category)}<span class="mi-body"><span class="mi-name">${esc(i.name)}</span><small>${esc(i.category)}${i.allergen_tags.length ? ` · contains: ${esc(i.allergen_tags.join(', '))}` : ''}${i.is_86d ? ' · 86 (sold out)' : ''}</small></span><span class="mi-price">${money(i.price_cents)}</span></button>`;
+  // Phase 3 (RD-157): a dish photo replaces the category art where
+  // one exists; no photo keeps the art — never a broken image.
+  const visual = i.photo_data_url ? `<img class="mi-photo" src="${esc(i.photo_data_url)}" alt="" loading="lazy">` : miArt(i.category);
+  return `<button class="menu-item ${i.is_86d || !i.available ? 'is86' : ''}" ${attrs} ${i.is_86d || !i.available ? 'disabled' : ''}>${visual}<span class="mi-body"><span class="mi-name">${esc(i.name)}</span><small>${esc(i.category)}${i.allergen_tags.length ? ` · contains: ${esc(i.allergen_tags.join(', '))}` : ''}${i.is_86d ? ' · 86 (sold out)' : ''}</small></span><span class="mi-price">${money(i.price_cents)}</span></button>`;
 }
 
 // Wave 8: resident profile cards — search results read like people
@@ -548,6 +707,42 @@ function showApp() {
   ensureIddsi();
   showView(state.activeView && (ROLE_VIEWS[role] || []).includes(state.activeView) ? state.activeView : defaultViewFor(role));
   renderOwnerGuard();
+  // Phase 3 (RD-162/RD-166): the live poller starts with the
+  // session, the connection/pending indicators render, and an
+  // unsent on-device draft is offered back — once per session.
+  renderPendingIndicator();
+  startLivePoller();
+  maybeOfferDraftRestore();
+}
+// Phase 3 (RD-166): offer a saved on-device draft back to its
+// server. The party is re-read from the API first — if it was sent
+// while this device was away, there is nothing to resume and the
+// draft is dropped, never double-built.
+async function maybeOfferDraftRestore() {
+  if (state.draftChecked) return;
+  state.draftChecked = true;
+  if (!state.me || !['server', 'manager'].includes(state.me.role)) return;
+  const draft = loadDraft();
+  if (!draft || state.party) return;
+  const choice = await openDialog({
+    title: t('draft_found'),
+    bodyHtml: `<p>${esc(t('draft_body'))}</p><p class="muted">${esc(draft.party.meal_period || '')} · ${draft.cart.length} item(s) · ${esc(fmtDateTime(draft.saved_at))}</p>`,
+    actions: [{ id: 'resume', label: t('resume'), cls: 'primary' }, { id: 'discard', label: t('discard'), cls: '' }],
+  });
+  if (choice !== 'resume') { clearDraft(); return; }
+  const fresh = await api(`/parties/${draft.party.id}`).catch(() => null);
+  if (!fresh || fresh.status !== 'open') { clearDraft(); return; }
+  state.party = fresh;
+  state.cart = draft.cart;
+  state.seats = fresh.seats.map((s) => ({
+    resident_id: s.resident_id, guest_label: s.guest_label,
+    label: s.resident ? `${s.resident.first_name} ${s.resident.last_name}` : `${s.guest_label} (Guest)`,
+  }));
+  renderSeats();
+  document.querySelector('[data-tab="party"]').click();
+  await presentOrderCard();
+  if (draft.orderType) $('order-type').value = draft.orderType;
+  $('order-card').scrollIntoView({ behavior: 'smooth' });
 }
 // Phase 1 (RD-134): the owner-protection prompt. Shown only to the
 // owner account, only while it has no email or 2FA off — the two
@@ -645,6 +840,7 @@ $('account-back').addEventListener('click', () => {
   showView(state.activeView || defaultViewFor(state.me.role));
 });
 $('signout').addEventListener('click', async () => { await api('/logout', { method: 'POST' }); location.reload(); });
+$('pending-btn').addEventListener('click', () => openPendingPanel());
 
 // First-run setup: on a fresh deployment there are no staff accounts, so
 // nobody can sign in. Ask the API whether setup is complete; if not, show
@@ -977,6 +1173,55 @@ async function resolveDietAlert(orderId) {
     loadServerHome(); loadKitchen();
   } catch (e) { toast(e.message, 'error'); }
 }
+// Phase 3 (RD-159): the substitution dialog. Pick the replacement;
+// the server re-checks it against the seat's dietary record before
+// anything changes. A hard stop shows its reasons here and offers
+// the manager override (credentials + typed reason) in place —
+// the same contract as the send-time override.
+async function openSubstituteDialog(order, item) {
+  await ensureMenuAll();
+  const options = (state.menuAll || []).filter((m) => m.id !== item.menu_item_id);
+  await openDialog({
+    title: `${t('sub_title')}: ${item.item_name}`,
+    bodyHtml: `<label>${esc(t('choose_sub'))} <select id="sub-pick">${options.map((m) => `<option value="${m.id}">${esc(m.name)} (${esc(m.meal_period)})</option>`).join('')}</select></label>
+      <div id="sub-blocked" hidden></div>
+      <div id="sub-override" hidden>
+        <label>Manager login <input id="sub-ov-login" autocomplete="username"></label>
+        <label>Password <input id="sub-ov-pass" type="password" autocomplete="current-password"></label>
+        <label>${esc(t('override_reason_label'))} <input id="sub-ov-reason"></label>
+      </div>
+      <p class="error" id="sub-error" role="alert"></p>`,
+    actions: [{ id: 'cancel', label: t('cancel'), cls: '' }, { id: 'apply', label: t('substitute'), cls: 'primary' }],
+    onAction: async (id, root) => {
+      if (id !== 'apply') return true;
+      const body = { new_menu_item_id: root.querySelector('#sub-pick').value };
+      const ovBox = root.querySelector('#sub-override');
+      if (!ovBox.hidden) {
+        const reason = root.querySelector('#sub-ov-reason').value.trim();
+        if (!reason) { root.querySelector('#sub-error').textContent = t('override_reason_required'); return false; }
+        body.override = { login_name: root.querySelector('#sub-ov-login').value.trim(), password: root.querySelector('#sub-ov-pass').value, reason };
+      }
+      try {
+        const res = await api(`/orders/${order.id}/items/${item.id}/substitute`, { method: 'POST', body });
+        toast(t('sub_done'));
+        if (res.cautions && res.cautions.length) toast(`${t('cautions_recorded')} ${res.cautions[0].item_name}`, 'info', 7000);
+        loadServerHome();
+        return true;
+      } catch (e) {
+        if (e.status === 422 && e.data && e.data.blocked) {
+          const box = root.querySelector('#sub-blocked');
+          box.hidden = false;
+          box.innerHTML = `<p><strong>⛔ ${esc(t('blocked_heading'))}</strong><br>${e.data.blocked.map((b) => b.conflicts.map((c) => esc(c.detail)).join('<br>')).join('<br>')}</p>`;
+          ovBox.hidden = false;
+          root.querySelector('#sub-error').textContent = '';
+          return false;
+        }
+        root.querySelector('#sub-error').textContent = e.message;
+        return false;
+      }
+    },
+  });
+}
 // Phase 2 (RD-154): kitchen confirms a ticket's allergy items.
 async function confirmAllergyItems(orderId) {
   try {
@@ -987,6 +1232,12 @@ async function confirmAllergyItems(orderId) {
 }
 function bindOrderCardActions(root) {
   if (!root) return;
+  root.querySelectorAll('[data-sub]').forEach((b) => b.addEventListener('click', () => {
+    const [orderId, itemId] = b.dataset.sub.split(':');
+    const order = state.myOrders.find((o) => o.id === orderId) || state.kdsTickets.find((o) => o.id === orderId);
+    const item = order && order.items.find((i) => i.id === itemId);
+    if (order && item) openSubstituteDialog(order, item);
+  }));
   root.querySelectorAll('[data-resolve-alert]').forEach((b) => b.addEventListener('click', () => resolveDietAlert(b.dataset.resolveAlert)));
   root.querySelectorAll('[data-serve]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.serve, 'served')));
   root.querySelectorAll('[data-deliver]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.deliver, b.dataset.to)));
@@ -1018,11 +1269,97 @@ async function loadFloor() {
   state.floorStates = ResiView.floorStates(tables, orders, { myPartyTableId: state.party ? state.party.table_id : null });
   $('floor-legend').innerHTML = Object.entries(ResiView.FLOOR_STATES)
     .filter(([k]) => ['free', 'ordering', 'sent', 'preparing', 'ready', 'served'].includes(k))
-    .map(([, m]) => `<span><span class="floor-dot" style="background:${m.color}"></span>${m.label}</span>`).join('');
+    .map(([, m]) => `<span><span class="floor-dot" style="background:${m.color}"></span>${m.label}</span>`).join('')
+    + `<span><span class="floor-dot" style="background:var(--warn)"></span>⚠ ${esc(t('needs_attention'))}</span>`;
+  const canEditPlan = Boolean(state.me && state.me.role === 'manager');
   box.innerHTML = state.floorStates.length
-    ? (state.floorView === 'list' ? ResiView.floorListHtml(state.floorStates, esc) : ResiView.floorGridHtml(state.floorStates, esc))
+    ? (state.floorView === 'list' ? ResiView.floorListHtml(state.floorStates, esc)
+      : state.floorView === 'plan' ? ResiView.floorPlanHtml(state.floorStates, esc, { editable: canEditPlan, unplacedLabel: t('unplaced') })
+      : ResiView.floorGridHtml(state.floorStates, esc))
     : ResiView.emptyState('🪑', 'No tables in the dining room yet', 'Tables are the floor plan servers work from. A manager adds them under Settings — then every table shows here with its live state.', '');
   box.querySelectorAll('[data-floor-table]').forEach((b) => b.addEventListener('click', () => floorTableTap(b.dataset.floorTable)));
+  const hintEl = $('floor-plan-hint');
+  if (hintEl && state.floorView !== 'plan') hintEl.hidden = true;
+  if (state.floorView === 'plan') wireFloorPlan(box, canEditPlan);
+}
+// Phase 3 (RD-163): the drag-and-drop floor plan. Managers drag
+// tables (pointer events — mouse and touch alike); the drop saves
+// through the same manager-only, audited PATCH the Settings form
+// uses. The keyboard path is a first-class citizen: a focused
+// table moves with the arrow keys (Shift = bigger steps) and the
+// move saves when the keys pause. Servers and the demo visitor
+// get the identical plan with no drag handlers at all — read-only
+// enforced here in the client and again on the server.
+function wireFloorPlan(box, editable) {
+  const hint = $('floor-plan-hint');
+  if (hint) hint.hidden = !editable;
+  box.querySelectorAll('[data-plan-table]').forEach((chip) => {
+    const tableId = chip.dataset.planTable;
+    if (!editable) return; // taps already bound via data-floor-table
+    chip.addEventListener('click', () => {
+      if (chip.dataset.suppressClick) { delete chip.dataset.suppressClick; return; }
+      floorTableTap(tableId);
+    });
+    let drag = null;
+    chip.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      const plan = chip.classList.contains('in-tray')
+        ? chip.closest('.fp-tray').previousElementSibling
+        : chip.closest('.floor-plan');
+      if (!plan || !plan.classList.contains('floor-plan')) return;
+      drag = { plan, startX: ev.clientX, startY: ev.clientY, moved: false };
+      chip.setPointerCapture(ev.pointerId);
+    });
+    chip.addEventListener('pointermove', (ev) => {
+      if (!drag) return;
+      const dx = ev.clientX - drag.startX; const dy = ev.clientY - drag.startY;
+      if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        chip.classList.remove('in-tray');
+        chip.classList.add('dragging');
+        drag.plan.appendChild(chip);
+      }
+      const rect = drag.plan.getBoundingClientRect();
+      const x = Math.min(97, Math.max(3, ((ev.clientX - rect.left) / rect.width) * 100));
+      const y = Math.min(95, Math.max(5, ((ev.clientY - rect.top) / rect.height) * 100));
+      chip.style.left = `${x}%`; chip.style.top = `${y}%`;
+      drag.x = Math.round(x); drag.y = Math.round(y);
+    });
+    chip.addEventListener('pointerup', async () => {
+      if (!drag) return;
+      const wasDrag = drag.moved; const { x, y } = drag;
+      drag = null;
+      chip.classList.remove('dragging');
+      if (!wasDrag) return;
+      chip.dataset.suppressClick = '1';
+      try {
+        await api(`/tables/${tableId}`, { method: 'PATCH', body: { pos_x: x, pos_y: y } });
+        toast(t('table_saved'));
+      } catch (e) { toast(e.message, 'error'); }
+      loadFloor();
+    });
+    let nudgeTimer = null;
+    chip.addEventListener('keydown', (ev) => {
+      const step = ev.shiftKey ? 10 : 2;
+      const deltas = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+      const d = deltas[ev.key];
+      if (!d) return;
+      ev.preventDefault();
+      const s = state.floorStates.find((x) => x.table.id === tableId);
+      if (!s) return;
+      const nx = Math.min(100, Math.max(0, (s.table.pos_x != null ? s.table.pos_x : 50) + d[0]));
+      const ny = Math.min(100, Math.max(0, (s.table.pos_y != null ? s.table.pos_y : 50) + d[1]));
+      s.table.pos_x = nx; s.table.pos_y = ny;
+      if (!chip.classList.contains('in-tray')) { chip.style.left = `${nx}%`; chip.style.top = `${ny}%`; }
+      clearTimeout(nudgeTimer);
+      nudgeTimer = setTimeout(async () => {
+        try { await api(`/tables/${tableId}`, { method: 'PATCH', body: { pos_x: nx, pos_y: ny } }); toast(t('table_saved')); }
+        catch (e) { toast(e.message, 'error'); }
+        loadFloor();
+      }, 600);
+    });
+  });
 }
 function floorTableTap(tableId) {
   const s = state.floorStates.find((x) => x.table.id === tableId);
@@ -1046,11 +1383,38 @@ function floorTableTap(tableId) {
   }
   detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
-$('floor-view-grid').addEventListener('click', () => { state.floorView = 'floor'; $('floor-view-grid').classList.add('active'); $('floor-view-list').classList.remove('active'); loadFloor(); });
-$('floor-view-list').addEventListener('click', () => { state.floorView = 'list'; $('floor-view-list').classList.add('active'); $('floor-view-grid').classList.remove('active'); loadFloor(); });
-setInterval(() => {
-  if (state.me && !$('view-server').hidden && !$('tab-home').hidden) loadFloor();
-}, 30000);
+$('floor-view-grid').addEventListener('click', () => { state.floorView = 'floor'; $('floor-view-grid').classList.add('active'); $('floor-view-list').classList.remove('active'); $('floor-view-plan').classList.remove('active'); loadFloor(); });
+$('floor-view-list').addEventListener('click', () => { state.floorView = 'list'; $('floor-view-list').classList.add('active'); $('floor-view-grid').classList.remove('active'); $('floor-view-plan').classList.remove('active'); loadFloor(); });
+$('floor-view-plan').addEventListener('click', () => { state.floorView = 'plan'; $('floor-view-plan').classList.add('active'); $('floor-view-grid').classList.remove('active'); $('floor-view-list').classList.remove('active'); loadFloor(); });
+// Phase 3 (RD-162): LIVE UPDATES. One poller for the whole app: it
+// fetches only the server's change digest (a hash + counts) every
+// few seconds while the tab is visible, and refetches the visible
+// view only when the digest actually changed. Hidden tabs poll
+// nothing; returning to the tab polls at once. This replaces the
+// old fixed floor (30s) and kitchen (15s) full-refetch timers.
+let livePollerStarted = false;
+function startLivePoller() {
+  if (livePollerStarted) return;
+  livePollerStarted = true;
+  setInterval(pollLive, 6000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollLive(); });
+  pollLive();
+}
+async function pollLive() {
+  if (!state.me || document.hidden) return;
+  try {
+    const d = await api('/live/digest');
+    state.online = true;
+    if (state.liveDigest !== null && d.digest !== state.liveDigest) refreshVisibleViews();
+    state.liveDigest = d.digest;
+  } catch (e) {
+    if (isNetworkError(e)) { state.online = false; renderPendingIndicator(); }
+  }
+}
+function refreshVisibleViews() {
+  if (!$('view-kitchen').hidden) { loadKitchen(); return; }
+  if (!$('view-server').hidden && !$('tab-home').hidden) loadServerHome();
+}
 // Wave 9: one-tap meal ratings (1–5 as faces). Offered only on
 // completed orders (served / delivered) — the API refuses feedback
 // on anything else — and only while the feedback module is on.
@@ -1068,7 +1432,12 @@ function feedbackHtml(o) {
 }
 function orderCard(o) {
   const mins = Math.max(0, Math.round((Date.now() - new Date(o.sent_at)) / 60000));
-  const items = o.items.map((i) => `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' (HELD)' : ''}` : ''}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}${i.safety_level && i.safety_level !== 'green' ? ` ${levelChip(i.safety_level)}` : ''}${i.diet_alert === 'blocked' ? ` <strong class="diet-alert-flag">⛔ ${esc(t('diet_alert_banner'))}</strong>` : ''}`).join('<br>');
+  // Phase 3 (RD-159): substitutions show on the card ("subbed:
+  // X → Y") and, while the kitchen can still act on the ticket,
+  // each line offers the Substitute action — the server enforces
+  // ownership and re-checks safety on every call.
+  const canSub = o.status === 'sent' || o.status === 'preparing';
+  const items = o.items.map((i) => `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${i.substituted_from_name ? ` <span class="sub-note">${esc(t('subbed'))}: ${esc(i.substituted_from_name)} → ${esc(i.item_name)}</span>` : ''}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' (HELD)' : ''}` : ''}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}${i.safety_level && i.safety_level !== 'green' ? ` ${levelChip(i.safety_level)}` : ''}${i.diet_alert === 'blocked' ? ` <strong class="diet-alert-flag">⛔ ${esc(t('diet_alert_banner'))}</strong>` : ''}${canSub ? ` <button class="btn small" data-sub="${o.id}:${i.id}">${esc(t('substitute'))}</button>` : ''}`).join('<br>');
   let actions = '';
   if (o.status === 'ready' && o.order_type !== 'in_room') actions = `<button class="btn primary small" data-serve="${o.id}">Mark served</button> `;
   if (o.status === 'ready' && o.order_type === 'in_room') actions = `<button class="btn primary small" data-deliver="${o.id}" data-to="out_for_delivery">Out for delivery</button> `;
@@ -1185,8 +1554,16 @@ $('party-create').addEventListener('click', async () => {
     } });
     state.party = await api(`/parties/${party.id}`);
     state.cart = [];
+    await presentOrderCard();
+    $('order-card').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { $('party-error').textContent = e.message; }
+});
+// Phase 3 (RD-166): the order-card presentation, shared by a fresh
+// party and a restored on-device draft — same seats, same dietary
+// banner, same menu, either way.
+async function presentOrderCard() {
     $('order-card').hidden = false;
-    $('order-title').textContent = `${state.party.meal_period} · ${state.seats.length} seat(s)`;
+    $('order-title').textContent = `${state.party.meal_period} · ${state.party.seats.length} seat(s)`;
     const flags = state.party.seats.filter((s) => s.resident).map((s) => {
       const r = s.resident; const d = r.dietary || {};
       const bits = [];
@@ -1205,9 +1582,7 @@ $('party-create').addEventListener('click', async () => {
     await loadMenuGrid();
     renderReview();
     renderSeatRail();
-    $('order-card').scrollIntoView({ behavior: 'smooth' });
-  } catch (e) { $('party-error').textContent = e.message; }
-});
+}
 
 // ---------------- Server: order entry ----------------
 async function loadMenuGrid() {
@@ -1307,7 +1682,10 @@ function renderReview() {
     const price = item ? money((item.price_cents || 0) * (c.quantity || 1)) : '';
     // Phase 2 (RD-155): each review line carries its safety level.
     const a = assessments.find((x) => x.seat_id === c.seat_id && x.menu_item_id === c.menu_item_id);
-    return `<div class="ticket-line"><span class="tl-main"><span class="tl-seat">${seatLabel(c.seat_id)}</span> · ${esc(c.item_name)} ×${c.quantity}${c.course > 1 ? ` · course ${c.course} (held)` : ''} ${levelChip(a ? a.level : 'green')}<br><span class="muted">${price}</span></span><span><button class="btn small" data-note="${i}">Note</button> <button class="btn small" data-del="${i}">Remove</button></span></div>`;
+    // Phase 3 (RD-164): the course is set per line here (the picker
+    // by the menu sets the default at add time); a course above 1
+    // rides the existing course-hold — the kitchen fires it later.
+    return `<div class="ticket-line"><span class="tl-main"><span class="tl-seat">${seatLabel(c.seat_id)}</span> · ${esc(c.item_name)} ×${c.quantity} ${levelChip(a ? a.level : 'green')}<br><span class="muted">${price}</span> <label class="course-pick">Course <select data-course="${i}" aria-label="Course for ${esc(c.item_name)}">${[1, 2, 3].map((n) => `<option value="${n}" ${Number(c.course || 1) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${c.course > 1 ? ' <span class="muted">(held)</span>' : ''}</span><span><button class="btn small" data-note="${i}">Note</button> <button class="btn small" data-del="${i}">Remove</button></span></div>`;
   }).join('')
     : '<p class="muted">Nothing added yet. Tap menu items to build the order.</p>';
   const totalCents = state.cart.reduce((a, c) => { const item = state.menu.find((m) => m.id === c.menu_item_id); return a + (item ? (item.price_cents || 0) * (c.quantity || 1) : 0); }, 0);
@@ -1326,16 +1704,59 @@ function renderReview() {
   $('order-nutrition').textContent = state.cart.length && feat('nutrition_summaries')
     ? `Nutrition (facility-entered values): ${totals.calories} cal · sodium ${totals.sodium_mg} mg · sugar ${totals.sugar_g} g · protein ${totals.protein_g} g${complete ? '' : ' — some items have no values entered, so totals are partial.'}`
     : '';
+  document.querySelectorAll('[data-course]').forEach((sel) => sel.addEventListener('change', () => {
+    const c = state.cart[Number(sel.dataset.course)];
+    if (c) { c.course = Number(sel.value) || 1; renderReview(); }
+  }));
   document.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => { state.cart.splice(Number(b.dataset.del), 1); renderReview(); renderSeatRail(); }));
   document.querySelectorAll('[data-note]').forEach((b) => b.addEventListener('click', async () => {
     const c = state.cart[Number(b.dataset.note)];
     const note = await dlgPrompt({ title: t('special_instructions'), label: t('special_instructions'), value: c.special_instructions || '', placeholder: t('special_instructions_ph') });
     if (note !== null) { c.special_instructions = note; renderReview(); }
   }));
+  // Phase 3 (RD-166): every cart change persists the draft on this
+  // device, so a dropped connection or a restarted app never loses
+  // an order being built. It is a draft — never a send.
+  saveDraft();
 }
 function selectedSeatResidentId() {
   const seat = state.party.seats.find((s) => s.id === $('order-seat').value);
   return seat ? seat.resident_id : null;
+}
+// Phase 3 (RD-164): "the usual" and "repeat last order" add items
+// through ONE checked path. Every candidate is looked up on today's
+// menu and run through the same client safety mirror the order
+// screen uses (cartAssessments' assessItem); anything that cannot
+// be added is REPORTED with its reason in a dialog — never silently
+// dropped, never silently added. The server re-checks everything
+// again at send time, so a stale mirror can never push an unsafe
+// dish through.
+function addItemsWithReport(candidates, seat) {
+  const added = [];
+  const skipped = [];
+  for (const cand of candidates) {
+    const item = state.menu.find((m) => m.id === cand.menu_item_id);
+    if (!item) { skipped.push({ name: cand.name, reason: t('reason_not_today') }); continue; }
+    if (item.is_86d) { skipped.push({ name: cand.name, reason: t('reason_sold_out') }); continue; }
+    if (!item.available) { skipped.push({ name: cand.name, reason: t('reason_not_today') }); continue; }
+    const dietary = seat.resident_id ? (seat.resident && seat.resident.dietary) : null;
+    const verdict = ResiView.assessItem(dietary, item, state.settings || {}, { mappings: state.iddsiMappings, guest: !seat.resident_id });
+    if (verdict.level === 'red') {
+      skipped.push({ name: cand.name, reason: verdict.conflicts.map((c) => c.detail).join(' ') });
+      continue;
+    }
+    state.cart.push({ seat_id: seat.id, menu_item_id: item.id, item_name: item.name, quantity: cand.quantity || 1, modifiers: cand.modifiers || '', special_instructions: cand.special_instructions || '', course: cand.course || 1 });
+    added.push(cand.name);
+  }
+  if (added.length) { renderReview(); renderSeatRail(); }
+  return { added, skipped };
+}
+async function showAddReport(titleKey, result) {
+  const parts = [];
+  if (result.added.length) parts.push(`<p><strong>✓ ${esc(t('items_added'))}</strong><br>${result.added.map(esc).join('<br>')}</p>`);
+  if (result.skipped.length) parts.push(`<p><strong>⛔ ${esc(t('items_not_added'))}</strong><br>${result.skipped.map((s) => `${esc(s.name)} — ${esc(s.reason)}`).join('<br>')}</p>`);
+  if (!parts.length) parts.push(`<p class="muted">${esc(t('no_orders_yet'))}</p>`);
+  await openDialog({ title: t(titleKey), bodyHtml: parts.join(''), actions: [{ id: 'ok', label: t('close'), cls: 'primary' }] });
 }
 $('usual-btn').addEventListener('click', async () => {
   const residentId = selectedSeatResidentId();
@@ -1343,28 +1764,36 @@ $('usual-btn').addEventListener('click', async () => {
   const seat = state.party.seats.find((s) => s.id === $('order-seat').value);
   const favs = (seat.resident && seat.resident.favorites) || [];
   if (!favs.length) { $('order-error').textContent = 'No favorites saved for this resident yet.'; return; }
-  for (const f of favs) {
-    const item = state.menu.find((m) => m.id === f.menu_item_id);
-    if (item && !item.is_86d) state.cart.push({ seat_id: seat.id, menu_item_id: item.id, item_name: item.name, quantity: 1, modifiers: '', special_instructions: '' });
-  }
-  $('order-error').textContent = ''; renderReview(); renderSeatRail();
+  await ensureMenuAll();
+  const candidates = favs.map((f) => {
+    const known = (state.menuAll || []).find((m) => m.id === f.menu_item_id);
+    return { menu_item_id: f.menu_item_id, name: known ? known.name : f.menu_item_id, quantity: 1 };
+  });
+  $('order-error').textContent = '';
+  await showAddReport('usual_title', addItemsWithReport(candidates, seat));
 });
 $('repeat-btn').addEventListener('click', async () => {
   const residentId = selectedSeatResidentId();
   if (!residentId) { $('order-error').textContent = 'Quick-repeat needs a resident seat.'; return; }
   const last = await api(`/residents/${residentId}/last-order`).catch(() => null);
   if (!last || !last.items.length) { $('order-error').textContent = 'No previous order found for this resident.'; return; }
-  const seatId = $('order-seat').value;
-  for (const i of last.items) {
-    const item = state.menu.find((m) => m.id === i.menu_item_id);
-    if (item && !item.is_86d) state.cart.push({ seat_id: seatId, menu_item_id: item.id, item_name: item.name, quantity: i.quantity || 1, modifiers: i.modifiers || '', special_instructions: i.special_instructions || '' });
-  }
-  $('order-error').textContent = ''; renderReview(); renderSeatRail();
+  const seat = state.party.seats.find((s) => s.id === $('order-seat').value);
+  const candidates = last.items.map((i) => ({ menu_item_id: i.menu_item_id, name: i.item_name, quantity: i.quantity || 1, modifiers: i.modifiers || '', special_instructions: i.special_instructions || '', course: i.course || 1 }));
+  $('order-error').textContent = '';
+  await showAddReport('repeat_title', addItemsWithReport(candidates, seat));
 });
-async function sendOrder(override) {
+async function sendOrder(override, keyOverride) {
   const payload = { party_id: state.party.id, order_type: $('order-type').value, items: state.cart.map((c) => ({ seat_id: c.seat_id, menu_item_id: c.menu_item_id, quantity: c.quantity, modifiers: c.modifiers, special_instructions: c.special_instructions, course: c.course || 1 })) };
+  // Phase 3 (RD-158/RD-166): every send carries its idempotency
+  // key — the same key across an override retry of this send, so
+  // no path can create the order twice.
+  payload.client_key = keyOverride || state.overrideKey || sendKeyForCart();
   if (override) payload.override = override;
   return api('/orders', { method: 'POST', body: payload });
+}
+function showNotSent(kind, payload, label) {
+  addPendingSend({ kind, client_key: payload.client_key, payload, label, at: new Date().toISOString() });
+  toast(`⏳ ${t('not_sent')} — ${t('not_sent_body')}`, 'error', 8000);
 }
 $('order-send').addEventListener('click', async () => {
   const btn = $('order-send');
@@ -1384,10 +1813,19 @@ $('order-send').addEventListener('click', async () => {
       toast(`${t('cautions_recorded')} ${first.item_name} — ${first.conflicts[0] ? first.conflicts[0].detail : ''}`, 'info', 7000);
     }
     state.cart = []; state.party = null; state.seats = [];
+    state.overrideKey = null;
+    clearDraft();
     $('order-card').hidden = true; renderSeats();
     document.querySelector('[data-tab="home"]').click(); loadServerHome();
   } catch (e) {
-    if (e.status === 422 && e.data.blocked) {
+    if (isNetworkError(e)) {
+      // RD-166: no answer is not a refusal — the send is pending
+      // on this device, marked Not sent, retryable with its key.
+      const key = state.overrideKey || sendKeyForCart();
+      const payload = { party_id: state.party.id, order_type: $('order-type').value, items: state.cart.map((c) => ({ seat_id: c.seat_id, menu_item_id: c.menu_item_id, quantity: c.quantity, modifiers: c.modifiers, special_instructions: c.special_instructions, course: c.course || 1 })), client_key: key };
+      showNotSent('table', payload, state.party ? `${state.party.meal_period} · ${state.cart.length} item(s)` : '');
+      $('order-error').textContent = `⏳ ${t('not_sent')}: ${t('not_sent_body')}`;
+    } else if (e.status === 422 && e.data.blocked) {
       state.lastBlocked = e.data.blocked;
       $('override-detail').innerHTML = e.data.blocked.map((b) => `<p><strong>Seat ${b.seat_number} — ${esc(b.item_name)}</strong><br>${b.conflicts.map((c) => esc(c.detail)).join('<br>')}</p>`).join('')
         + ((e.data.cautions || []).length ? `<p><strong>⚠ ${esc(t('cautions_heading'))}</strong><br>${e.data.cautions.map((c) => `${esc(c.item_name)}: ${c.conflicts.map((x) => esc(x.detail)).join(' ')}`).join('<br>')}</p>` : '');
@@ -1396,7 +1834,7 @@ $('order-send').addEventListener('click', async () => {
     } else { $('order-error').textContent = e.message; }
   } finally { setBusy(btn, false); }
 });
-$('override-cancel').addEventListener('click', () => { $('override-modal').hidden = true; $('override-error').textContent = ''; });
+$('override-cancel').addEventListener('click', () => { $('override-modal').hidden = true; $('override-error').textContent = ''; state.overrideKey = null; });
 $('override-confirm').addEventListener('click', async () => {
   const btn = $('override-confirm');
   $('override-error').textContent = '';
@@ -1410,9 +1848,24 @@ $('override-confirm').addEventListener('click', async () => {
     $('override-modal').hidden = true;
     toast(t('override_sent'));
     state.cart = []; state.party = null; state.seats = [];
+    state.overrideKey = null;
+    clearDraft();
     $('order-card').hidden = true; renderSeats();
     document.querySelector('[data-tab="home"]').click(); loadServerHome();
-  } catch (e) { $('override-error').textContent = e.message; }
+  } catch (e) {
+    if (isNetworkError(e)) {
+      // RD-166: the override send lost its connection. It is NOT
+      // queued: a pending record would have to store the manager's
+      // password on the device, and credentials never persist here.
+      // The order stays an unsent draft; the manager re-enters the
+      // override when the connection is back.
+      $('override-modal').hidden = true;
+      state.overrideKey = null;
+      saveDraft();
+      toast(`⏳ ${t('not_sent')} — ${t('not_sent_body')}`, 'error', 8000);
+      $('order-error').textContent = `⏳ ${t('not_sent')}: ${t('not_sent_body')}`;
+    } else { $('override-error').textContent = e.message; }
+  }
   finally { setBusy(btn, false); }
 });
 
@@ -1447,7 +1900,10 @@ async function loadKitchen() {
       // Phase 2 (RD-153): a diet-changed, now-blocked item is flagged
       // on its own line, in words the line cannot miss.
       const dietFlag = i.diet_alert === 'blocked' ? ` <span class="badge allergy">⛔ ${esc(t('diet_alert_banner'))}</span>` : '';
-      return `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${station}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' <span class="badge allergy">HELD — do not fire yet</span>' : ''}` : ''}${allergy}${dietFlag}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}${i.dietary_override ? ' <span class="badge allergy">Manager override</span>' : ''}`;
+      // Phase 3 (RD-159): a substitution is printed on the ticket —
+      // the kitchen cooks the dish on the right of the arrow.
+      const subNote = i.substituted_from_name ? ` <span class="sub-note">${esc(t('subbed'))}: ${esc(i.substituted_from_name)} → ${esc(i.item_name)}</span>` : '';
+      return `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${subNote}${station}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' <span class="badge allergy">HELD — do not fire yet</span>' : ''}` : ''}${allergy}${dietFlag}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}${i.dietary_override ? ' <span class="badge allergy">Manager override</span>' : ''}`;
     }).join('<br>');
     const heldCourses = [...new Set(o.items.filter((i) => i.course_status === 'held').map((i) => i.course))];
     const next = o.status === 'sent' ? 'preparing' : o.status === 'preparing' ? 'ready' : null;
@@ -1461,10 +1917,13 @@ async function loadKitchen() {
         : `<div class="allergy-confirm-row"><button class="btn small danger" data-allergy-confirm="${o.id}">⚠ ${esc(t('allergy_confirm'))}</button></div>`)
       : '';
     const actions = withActions ? (next ? `<button class="btn primary small" data-adv="${o.id}:${next}">Mark ${next}</button> ` : '') +
+      // Phase 3 (RD-160): undo for the last status change — the
+      // server offers it only where its state machine allows it.
+      (o.can_undo ? `<button class="btn small" data-undo="${o.id}">↩ ${esc(t('undo'))}</button> ` : '') +
       heldCourses.map((c) => `<button class="btn small" data-fire="${o.id}:${c}">Fire course ${c}</button> `).join('') +
       (feat('printed_tickets') ? `<button class="btn small" data-print="${o.id}">${icon('print')} Print ticket</button> ` : '') +
       `<button class="btn small" data-cancel="${o.id}">Cancel</button>` : '';
-    return `<div class="ticket ${o.age_band}"><div class="t-head"><span class="t-table">${esc(o.table_label || 'Table')}</span><span class="age">${mins} min</span><span class="status">${esc(o.status)}</span></div>` +
+    return `<div class="ticket ${o.age_band}"><div class="t-head"><span class="t-table">${esc(o.table_label || 'Table')}</span><span class="age" data-age-from="${esc(o.sent_at)}">${mins} min</span><span class="status">${esc(o.status)}</span></div>` +
       `<div class="muted">Server ${esc(o.server_name || '')}${o.order_type === 'in_room' ? ' · <span class="badge">In-room tray</span>' : ''}</div>${alertHtml}${allergyHtml}<div class="t-items">${items}</div>${actions}</div>`;
   };
   if (!tickets.length) {
@@ -1482,6 +1941,39 @@ async function loadKitchen() {
       l.list.map((o) => { const first = !acted.has(o.id); acted.add(o.id); return kdsTicket(o, l.st, first); }).join('') + '</section>').join('')}</div>`;
   }
   document.querySelectorAll('[data-adv]').forEach((b) => b.addEventListener('click', () => { const [id, to] = b.dataset.adv.split(':'); advanceStatus(id, to); }));
+  document.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      await api(`/orders/${b.dataset.undo}/undo-status`, { method: 'POST', body: {} });
+      toast(t('undo_done'));
+      loadKitchen();
+    } catch (e) { toast(e.message, 'error'); }
+  }));
+  // Phase 3 (RD-161): the all-day count — dishes on today's orders,
+  // counted server-side in the facility timezone.
+  api('/kitchen/all-day').then((d) => {
+    const box = $('kds-allday');
+    if (!box) return;
+    box.innerHTML = `<h3>📋 ${esc(t('all_day'))} — ${d.total_items} ${esc(t('all_day_items'))}</h3>` +
+      (d.items.length ? `<div class="allday-grid">${d.items.map((i) => `<span class="allday-chip"><strong>${i.quantity}×</strong> ${esc(i.name)} <span class="muted">(${i.orders})</span></span>`).join('')}</div>` : `<p class="muted">${esc(t('no_orders_yet'))}</p>`);
+  }).catch(() => {});
+  // Phase 3 (RD-161): sound snapshot — a ticket id the kitchen has
+  // not seen, or one crossing into the late band, beeps IF the
+  // kitchen turned sound on. Color and text always carry the
+  // signal on their own; the beep is only ever an extra.
+  {
+    const prev = state.kdsSnapshot;
+    const hadPrev = Object.keys(prev).length > 0;
+    const nextSnap = {};
+    let beeps = 0;
+    for (const o of tickets) {
+      nextSnap[o.id] = o.age_band;
+      if (!state.kdsSound) continue;
+      if (hadPrev && prev[o.id] === undefined) beeps = Math.max(beeps, 1);
+      else if (prev[o.id] && prev[o.id] !== 'late' && o.age_band === 'late') beeps = 2;
+    }
+    state.kdsSnapshot = nextSnap;
+    if (beeps) kdsBeep(beeps);
+  }
   document.querySelectorAll('[data-resolve-alert]').forEach((b) => b.addEventListener('click', () => resolveDietAlert(b.dataset.resolveAlert)));
   document.querySelectorAll('[data-allergy-confirm]').forEach((b) => b.addEventListener('click', () => confirmAllergyItems(b.dataset.allergyConfirm)));
   document.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.cancel, 'cancelled')));
@@ -1500,9 +1992,54 @@ async function loadKitchen() {
   }));
   await loadP;
 }
-setInterval(() => { if (state.me && !$('view-kitchen').hidden) loadKitchen(); }, 15000);
 $('kds-station').addEventListener('change', loadKitchen);
 $('kds-venue').addEventListener('change', loadKitchen);
+// Phase 3 (RD-161): the kitchen sound toggle + the beep itself — a
+// WebAudio tone generated in code (no sound files), off by default,
+// remembered per device. Browsers only allow audio after a user
+// gesture, so the context is created/resumed on the toggle click.
+let kdsAudioCtx = null;
+function kdsBeep(times) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    kdsAudioCtx = kdsAudioCtx || new AC();
+    if (kdsAudioCtx.state === 'suspended') kdsAudioCtx.resume();
+    const t0 = kdsAudioCtx.currentTime;
+    for (let n = 0; n < times; n += 1) {
+      const osc = kdsAudioCtx.createOscillator();
+      const gain = kdsAudioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, t0 + n * 0.25);
+      gain.gain.exponentialRampToValueAtTime(0.16, t0 + n * 0.25 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n * 0.25 + 0.2);
+      osc.connect(gain);
+      gain.connect(kdsAudioCtx.destination);
+      osc.start(t0 + n * 0.25);
+      osc.stop(t0 + n * 0.25 + 0.22);
+    }
+  } catch { /* sound is an extra signal only — never break the KDS for it */ }
+}
+function renderKdsSoundToggle() {
+  const b = $('kds-sound');
+  if (!b) return;
+  b.textContent = `🔔 ${t('kds_sound')}: ${state.kdsSound ? 'On' : 'Off'}`;
+  b.setAttribute('aria-pressed', String(state.kdsSound));
+}
+$('kds-sound').addEventListener('click', () => {
+  state.kdsSound = !state.kdsSound;
+  storeSet('rd-kds-sound', state.kdsSound ? '1' : '0');
+  renderKdsSoundToggle();
+  if (state.kdsSound) kdsBeep(1);
+});
+// The age numbers keep counting between polls — text only; band
+// changes arrive with the digest-driven reload.
+setInterval(() => {
+  document.querySelectorAll('[data-age-from]').forEach((el) => {
+    el.textContent = `${Math.max(0, Math.round((Date.now() - new Date(el.dataset.ageFrom)) / 60000))} min`;
+  });
+}, 30000);
 // Printed ticket fallback (upgraded in Wave 7): a print-styled copy of
 // one ticket in a new window — allergen banner first, items grouped by
 // station, course and seat on every line (the facility's choice — plan
@@ -1520,7 +2057,7 @@ function printTicket(orderId) {
   const stations = [...new Set(o.items.map((i) => i.station || 'kitchen'))];
   const sections = stations.map((st) => {
     const rows = o.items.filter((i) => (i.station || 'kitchen') === st).map((i) =>
-      `<tr><td class="c-seat">${i.seat_number}</td><td class="c-who">${esc(i.resident_name || i.guest_label || 'Guest')}</td><td>${i.quantity}× <strong>${esc(i.item_name)}</strong>${isAllergyItem(i) ? ' <span class="flag">⚠ ALLERGEN</span>' : ''}${i.dietary_override ? ' <span class="flag">MANAGER OVERRIDE</span>' : ''}<br><span class="sub">Course ${i.course || 1}${i.course_status === 'held' ? ' — HELD, do not fire yet' : ''}${i.modifiers ? ` · ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` · “${esc(i.special_instructions)}”` : ''}</span></td></tr>`).join('');
+      `<tr><td class="c-seat">${i.seat_number}</td><td class="c-who">${esc(i.resident_name || i.guest_label || 'Guest')}</td><td>${i.quantity}× <strong>${esc(i.item_name)}</strong>${i.substituted_from_name ? ` <span class="flag">SUBBED: ${esc(i.substituted_from_name)} → ${esc(i.item_name)}</span>` : ''}${isAllergyItem(i) ? ' <span class="flag">⚠ ALLERGEN</span>' : ''}${i.dietary_override ? ' <span class="flag">MANAGER OVERRIDE</span>' : ''}<br><span class="sub">Course ${i.course || 1}${i.course_status === 'held' ? ' — HELD, do not fire yet' : ''}${i.modifiers ? ` · ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` · “${esc(i.special_instructions)}”` : ''}</span></td></tr>`).join('');
     return `<h2 class="station-h">${esc(st)}</h2><table>${rows}</table>`;
   }).join('');
   const css = `@page{margin:10mm}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#000;margin:0}h1{font-size:21px;margin:0 0 2px}.meta{font-size:13px;margin:0 0 10px}.allergen-banner{border:3px solid #000;background:#eee;font-weight:700;font-size:15px;padding:8px 10px;margin:0 0 12px;line-height:1.5}.station-h{font-size:13px;text-transform:uppercase;letter-spacing:.12em;border-bottom:2px solid #000;padding-bottom:2px;margin:14px 0 4px}table{border-collapse:collapse;width:100%}td{border-bottom:1px dashed #999;padding:5px 4px;vertical-align:top}.c-seat{width:34px;font-weight:700;font-size:16px}.c-who{width:110px}.flag{font-weight:800}.sub{font-size:12.5px}.foot{margin-top:14px;font-size:12px}`;
@@ -1957,7 +2494,7 @@ async function loadManagerMenu() {
   const periods = ['breakfast', 'lunch', 'dinner'].filter((p) => items.some((i) => i.meal_period === p));
   const otherPeriods = [...new Set(items.map((i) => i.meal_period))].filter((p) => !periods.includes(p));
   const groupHtml = (p) => `<h3 class="menu-group-head">${esc(p)}</h3><div class="menu-admin-grid">` +
-    items.filter((i) => i.meal_period === p).map((i) => `<div class="menu-admin-card ${i.is_86d ? 'is86' : ''}">${miArt(i.category)}<div class="ma-main"><div class="ma-name">${esc(i.name)} · ${money(i.price_cents)}</div><div class="ma-meta">${esc(i.category)} · station ${esc(i.station || 'kitchen')} · ${i.plan_eligible === false ? 'not plan-eligible' : `plan ${i.plan_cost_units != null ? i.plan_cost_units : 1} unit(s)`}${i.iddsi_level != null ? ` · ${esc(iddsiLabel(['beverage', 'alcohol'].includes(String(i.category).toLowerCase()) ? 'drink' : 'food', i.iddsi_level))}` : ''}${i.allergen_tags.length ? `<br>Contains: ${esc(i.allergen_tags.join(', '))}` : ''}</div></div><button class="btn small" data-m86="${i.id}:${i.is_86d ? '0' : '1'}">${i.is_86d ? 'Un-86' : '86 it'}</button></div>`).join('') + '</div>';
+    items.filter((i) => i.meal_period === p).map((i) => `<div class="menu-admin-card ${i.is_86d ? 'is86' : ''}">${i.photo_data_url ? `<img class="mi-photo" src="${esc(i.photo_data_url)}" alt="" loading="lazy">` : miArt(i.category)}<div class="ma-main"><div class="ma-name">${esc(i.name)} · ${money(i.price_cents)}</div><div class="ma-meta">${esc(i.category)} · station ${esc(i.station || 'kitchen')} · ${i.plan_eligible === false ? 'not plan-eligible' : `plan ${i.plan_cost_units != null ? i.plan_cost_units : 1} unit(s)`}${i.iddsi_level != null ? ` · ${esc(iddsiLabel(['beverage', 'alcohol'].includes(String(i.category).toLowerCase()) ? 'drink' : 'food', i.iddsi_level))}` : ''}${i.allergen_tags.length ? `<br>Contains: ${esc(i.allergen_tags.join(', '))}` : ''}</div></div><span><button class="btn small" data-dish-photo="${i.id}">📷 ${i.photo_data_url ? esc(t('photo')) : esc(t('add_photo'))}</button> <button class="btn small" data-m86="${i.id}:${i.is_86d ? '0' : '1'}">${i.is_86d ? 'Un-86' : '86 it'}</button></span></div>`).join('') + '</div>';
   $('mtab-menu').innerHTML = `<h2>Menu</h2>` + (items.length ? [...periods, ...otherPeriods].map(groupHtml).join('') : ResiView.emptyState('🍽️', 'The menu is empty', 'Nothing can be ordered until dishes exist. Add the first dish with the form below — name, meal, category, allergen tags, and price — and it appears on order entry, the kitchen screen, and the family menu right away.', '')) +
     `<h3>Add menu item</h3><div class="row"><label>Name <input id="nm-name" placeholder="Name"></label><label>Meal period <select id="nm-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select></label><label>Category <select id="nm-cat"><option>entrée</option><option>starter</option><option>side</option><option>beverage</option><option>alcohol</option><option>dessert</option></select></label></div>
      <h4>${esc(t('allergies_label'))}</h4>
@@ -1985,6 +2522,63 @@ async function loadManagerMenu() {
     await api(`/menu/${id}`, { method: 'PATCH', body: { is_86d: val === '1' } });
     loadManagerMenu();
   }));
+  document.querySelectorAll('[data-dish-photo]').forEach((b) => b.addEventListener('click', () => {
+    const item = items.find((i) => i.id === b.dataset.dishPhoto);
+    if (item) openDishPhotoDialog(item);
+  }));
+}
+// Phase 3 (RD-157): dish photo upload — the resident-photo pattern
+// (choose, preview, explicit upload) against the dish-photo route.
+// Dishes are not people, so there is no consent step here.
+async function openDishPhotoDialog(item) {
+  const actions = [{ id: 'cancel', label: t('cancel'), cls: '' }];
+  if (item.photo_data_url) actions.push({ id: 'remove', label: t('remove_photo'), cls: 'danger' });
+  actions.push({ id: 'upload', label: t('upload_photo'), cls: 'primary' });
+  const choice = await openDialog({
+    title: `${t('dish_photo_for')}: ${item.name}`,
+    bodyHtml: `${item.photo_data_url ? `<img class="photo-preview" src="${esc(item.photo_data_url)}" alt="">` : ''}
+      <label>${esc(t('add_photo'))} <input type="file" id="dish-photo-file" accept="image/png,image/jpeg,image/webp"></label>
+      <img id="dish-photo-preview" class="photo-preview" alt="" hidden><p class="error" id="dish-photo-error" role="alert"></p>`,
+    actions,
+    onAction: async (id, root) => {
+      if (id === 'remove') {
+        await api(`/menu/${item.id}/photo`, { method: 'PUT', body: { photo_data_url: null } });
+        state.menuAll = null;
+        loadManagerMenu();
+        return true;
+      }
+      if (id !== 'upload') return true;
+      const file = root.querySelector('#dish-photo-file').files[0];
+      if (!file) { root.querySelector('#dish-photo-error').textContent = t('choose_photo_first'); return false; }
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      try {
+        await api(`/menu/${item.id}/photo`, { method: 'PUT', body: { photo_data_url: dataUrl } });
+      } catch (e) {
+        root.querySelector('#dish-photo-error').textContent = e.message;
+        return false;
+      }
+      state.menuAll = null;
+      loadManagerMenu();
+      return true;
+    },
+  });
+  // Live preview for the chosen file (the dialog DOM exists by the
+  // time openDialog returns its promise).
+  const fileInput = document.querySelector('#dish-photo-file');
+  if (fileInput) fileInput.addEventListener('change', () => {
+    const f = fileInput.files[0];
+    const img = document.querySelector('#dish-photo-preview');
+    if (!f || !img) return;
+    const reader = new FileReader();
+    reader.onload = () => { img.src = reader.result; img.hidden = false; };
+    reader.readAsDataURL(f);
+  });
+  await choice;
 }
 async function loadManagerStaff() {
   const staff = await api('/staff').catch(() => []);
@@ -2331,6 +2925,9 @@ async function loadSettingsTab() {
     <label>${esc(t('timezone_label'))} <select id="set-tz">${tzOptions}</select></label>
     <h4>${esc(t('meal_hours_title'))}</h4>
     ${mealHoursHtml}
+    <h3>${esc(t('kitchen_times_title'))}</h3>
+    <p class="muted">How long a kitchen ticket may sit before its color warns the line — amber first, then red. The colors always show; sound is a separate kitchen-screen choice.</p>
+    <div class="row"><label>${esc(t('warn_at_label'))} <input type="number" id="set-kwarn" min="1" max="240" value="${s.kitchen_warn_minutes != null ? s.kitchen_warn_minutes : 10}"></label><label>${esc(t('late_at_label'))} <input type="number" id="set-klate" min="1" max="240" value="${s.kitchen_late_minutes != null ? s.kitchen_late_minutes : 20}"></label></div>
     <h3>${esc(t('tables_title'))}</h3>
     <div id="set-tables"><p class="muted">${esc(t('loading'))}</p></div>
     <p><button class="btn" id="set-table-add">${esc(t('add_table'))}</button></p>
@@ -2351,7 +2948,7 @@ async function loadSettingsTab() {
       for (const p of ['breakfast', 'lunch', 'dinner']) {
         mealHours[p] = { start: $(`mh-${p}-start`).value, cutoff: $(`mh-${p}-cutoff`).value };
       }
-      state.settings = await api('/settings', { method: 'PATCH', body: { alcohol_enabled: $('set-alcohol').checked, login_attempts: Number($('set-attempts').value), password_min_length: Number($('set-pwmin').value), timezone: $('set-tz').value, meal_hours: mealHours } });
+      state.settings = await api('/settings', { method: 'PATCH', body: { alcohol_enabled: $('set-alcohol').checked, login_attempts: Number($('set-attempts').value), password_min_length: Number($('set-pwmin').value), timezone: $('set-tz').value, meal_hours: mealHours, kitchen_warn_minutes: Number($('set-kwarn').value), kitchen_late_minutes: Number($('set-klate').value) } });
       $('set-msg').textContent = 'Saved.';
     } catch (e) { $('set-msg').textContent = e.message; }
   });
@@ -2661,18 +3258,31 @@ $('self-send').addEventListener('click', async () => {
   $('self-error').textContent = ''; $('self-msg').textContent = '';
   if (!state.selfCart.length) { $('self-error').textContent = 'Add at least one dish first.'; return; }
   setBusy(btn, true, 'Sending…');
+  // Phase 3 (RD-166): the kiosk send carries an idempotency key
+  // too, kept on the cart so a retry of THIS send reuses it.
+  if (!state.selfKey) state.selfKey = newClientKey();
+  const payload = { resident_id: state.selfResident.id, meal_period: $('self-period').value, mode: $('self-mode').value, items: state.selfCart.map((c) => ({ menu_item_id: c.menu_item_id, quantity: c.quantity })), client_key: state.selfKey };
   try {
-    await api('/self-orders', { method: 'POST', body: { resident_id: state.selfResident.id, meal_period: $('self-period').value, mode: $('self-mode').value, items: state.selfCart.map((c) => ({ menu_item_id: c.menu_item_id, quantity: c.quantity })) } });
+    await api('/self-orders', { method: 'POST', body: payload });
     state.selfCart = [];
+    state.selfKey = null;
     renderSelfReview();
     $('self-msg').textContent = $('self-mode').value === 'in_room'
       ? 'Thank you — your order is with the kitchen and will be brought to your room.'
       : 'Thank you — your order is with the kitchen.';
     checkSelfFeedback();
   } catch (e) {
-    // No override exists on this channel by design: the resident is told
-    // in plain words and a staff member helps (server-side hard stop).
-    $('self-error').textContent = e.message;
+    if (isNetworkError(e)) {
+      // Not sent — and the screen says so in resident-sized words.
+      // The send waits in Pending sends with its key; the cart
+      // stays exactly as the resident built it.
+      addPendingSend({ kind: 'self', client_key: payload.client_key, payload, label: `${state.selfResident.first_name} ${state.selfResident.last_name} · ${payload.meal_period}`, at: new Date().toISOString() });
+      $('self-error').textContent = `⏳ ${t('not_sent')}: ${t('not_sent_body')}`;
+    } else {
+      // No override exists on this channel by design: the resident is told
+      // in plain words and a staff member helps (server-side hard stop).
+      $('self-error').textContent = e.message;
+    }
   } finally { setBusy(btn, false); }
 });
 

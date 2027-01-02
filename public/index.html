@@ -7,12 +7,23 @@
 <link rel="stylesheet" href="/styles.css">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#1d3b2a">
+<!-- Phase 3 (RD-165): installable on the dining-room tablets —
+     standalone display, brand icon for the home screen. -->
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ResiDine">
 </head>
 <body>
 <div id="demo-banner" class="demo-banner" hidden>Demo data — fictional residents, staff, and menus for demonstration only.</div>
 <header class="topbar">
   <div class="brand"><svg class="logo-mark" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="rgba(255,255,255,.14)"/><path d="M11 31a13 9.5 0 0 1 26 0z" fill="#fff"/><rect x="9" y="32" width="30" height="3" rx="1.5" fill="#fff"/><circle cx="24" cy="19.5" r="2" fill="#fff"/><path d="M18.5 14.5c1.4-1.5 1.4-2.8 0-4.3M24 13.5c1.4-1.5 1.4-2.8 0-4.3M29.5 14.5c1.4-1.5 1.4-2.8 0-4.3" stroke="#ffd98a" stroke-width="2" fill="none" stroke-linecap="round"/></svg> ResiDine</div>
   <div id="who" class="who"></div>
+  <!-- Phase 3 (RD-166): connection state + sends still waiting on
+       this device. The indicator is text as well as color. -->
+  <span id="net-indicator" class="net-indicator" role="status" hidden></span>
+  <button id="pending-btn" class="btn ghost" hidden></button>
   <span id="demo-badge" class="badge demo" hidden>Demo visitor — read-only</span>
   <button id="account-btn" class="btn ghost" hidden>My account</button>
   <button id="text-toggle" class="btn ghost" title="Large text on resident screens (kiosk, in-room, menu board)">A+ Large text</button>
@@ -253,8 +264,10 @@
         <div class="floor-toggle" role="group" aria-label="Floor view style">
           <button id="floor-view-grid" class="active">Floor</button>
           <button id="floor-view-list">List</button>
+          <button id="floor-view-plan" data-i18n="plan_view">Plan</button>
         </div>
       </div>
+      <p id="floor-plan-hint" class="muted" data-i18n="floor_drag_hint" hidden>Drag tables to arrange the room — positions save when you drop. Arrow keys move a focused table.</p>
       <div class="floor-legend" id="floor-legend"></div>
       <div id="floor-box"><p class="muted">Loading the dining room…</p></div>
       <div id="floor-detail" class="floor-detail"></div>
@@ -380,9 +393,11 @@
     <div class="row">
       <label id="kds-station-label"><span data-i18n="station">Station</span> <select id="kds-station"><option value="">All stations</option><option>kitchen</option><option>grill</option><option>salad</option><option>bar</option><option>dessert</option></select></label>
       <label><span data-i18n="venue">Venue</span> <select id="kds-venue"><option value="">All venues</option><option value="dining_room">Dining room</option><option value="bistro">Bistro</option><option value="cafe">Café</option><option value="in_room">In-room</option></select></label>
+      <button id="kds-sound" class="btn small" aria-pressed="false">🔔 Sounds: Off</button>
     </div>
     <div id="kds-tickets"></div>
   </div>
+  <div class="card" id="kds-allday-card"><div id="kds-allday"><p class="muted">Loading…</p></div></div>
   <div class="card"><h2 data-i18n="board86">86 board — tap to mark sold out / back</h2><div id="kds-86"></div></div>
 </main>
 

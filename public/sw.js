@@ -2,7 +2,10 @@
 // Wave 17: shell v16 — the front page sections ship in index.html,
 // which is already in the shell list, so no list change is needed;
 // Phase 1: shell v17 — the dialog system, dietary form, table
-// manager, and view switcher ship in the same shell files).
+// manager, and view switcher ship in the same shell files;
+// Phase 2: shell v18 — the safety engine UI; Phase 3: shell v19 —
+// the floor plan, live polling, kitchen undo/sound/all-day, dish
+// photos, offline drafts, and the PWA icons join the shell).
 // The shell cache exists only so screens open fast when the network is
 // slow or gone. Orders are NEVER cached or faked offline — a send only
 // counts when the server confirms it (see plan §7, Limit 5).
@@ -19,8 +22,8 @@
 // dead-page incident is retired (the incident is closed and its root
 // cause is pinned by the Wave 14 shared-scope tests); this worker's
 // self-healing behavior is unchanged.
-const CACHE = 'residine-shell-v18';
-const SHELL = ['/', '/styles.css', '/app.js', '/viewkit.js', '/manifest.json', '/board.html', '/board.js'];
+const CACHE = 'residine-shell-v19';
+const SHELL = ['/', '/styles.css', '/app.js', '/viewkit.js', '/manifest.json', '/board.html', '/board.js', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {

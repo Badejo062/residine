@@ -1859,7 +1859,9 @@ describe('Wave 13 self-healing worker + Wave 16 beacon retirement (source-level)
 
   test('service worker deletes every cache on install before precaching', () => {
     // Phase 2: the shell bumped v17 → v18 with the Phase 2 client.
-    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v18';"), 'the cache name is residine-shell-v18');
+    // Phase 3 (deliberate edit): the shell bumped v18 → v19 with the
+    // Phase 3 client (floor plan, live polling, offline drafts).
+    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v19';"), 'the cache name is residine-shell-v19');
     const installAt = swSrc.indexOf("addEventListener('install'");
     const deleteAllAt = swSrc.indexOf('keys.map((k) => caches.delete(k))', installAt);
     const precacheAt = swSrc.indexOf('c.addAll(SHELL)', installAt);
@@ -3097,7 +3099,7 @@ describe('Phase 2 — client sources', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const pub = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
-  test('Phase 2 surfaces exist and the shell is v18', () => {
+  test('Phase 2 surfaces exist and the shell is v19', () => {
     const appSrc = pub('app.js');
     const viewSrc = pub('viewkit.js');
     const indexSrc = pub('index.html');
@@ -3111,7 +3113,8 @@ describe('Phase 2 — client sources', () => {
     assert.ok(appSrc.includes('data-allergy-confirm'), 'the kitchen ticket has the allergy-confirm action (RD-154)');
     assert.ok(appSrc.includes('data-resolve-alert'), 'the diet-change resolve action exists (RD-153)');
     assert.ok(appSrc.includes('df-iddsi-food'), 'the dietary form carries the IDDSI fields (RD-149)');
-    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v18';"), 'the shell bumped to v18');
+    // Phase 3 (deliberate edit): the shell bumped v18 → v19.
+    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v19';"), 'the shell bumped to v19');
     assert.ok(!/prompt\(|alert\(|confirm\(/.test(appSrc.replace(/dlgPrompt|dlgConfirm/g, '')), 'still no browser dialogs');
   });
   test('i18n parity holds with the Phase 2 keys', () => {
@@ -3122,6 +3125,325 @@ describe('Phase 2 — client sources', () => {
     const I18N = vm.runInNewContext(`(${src.slice(start + 'const I18N = '.length, end + 2)})`);
     assert.deepEqual(Object.keys(I18N.es).sort(), Object.keys(I18N.en).sort(), 'es carries exactly the en key set');
     for (const key of ['safety_safe', 'safety_caution', 'safety_blocked', 'not_reviewed', 'override_log_title', 'iddsi_mapping_title', 'allergy_confirm', 'diet_alert_banner', 'mobility_label', 'profile']) {
+      assert.ok(I18N.en[key], `en has ${key}`);
+      assert.ok(I18N.es[key] && I18N.es[key] !== I18N.en[key], `es has a real translation for ${key}`);
+    }
+  });
+});
+
+// ---------- Phase 3: unit — kitchen undo + age bands ----------
+describe('Phase 3 — undo + age bands (unit, RD-160/RD-161)', () => {
+  const hist = (...tos) => tos.map((to, i) => ({ status: to, at: new Date(Date.now() + i * 1000).toISOString(), by: 'staff-kitchen' }));
+  test('canUndo allows only the sent→preparing and preparing→ready steps', () => {
+    assert.equal(orders.canUndo({ status: 'preparing', status_history: hist('sent', 'preparing') }, { role: 'kitchen' }).ok, true);
+    assert.equal(orders.canUndo({ status: 'ready', status_history: hist('sent', 'preparing', 'ready') }, { role: 'kitchen' }).ok, true);
+    assert.equal(orders.canUndo({ status: 'sent', status_history: hist('sent') }, { role: 'kitchen' }).ok, false, 'nothing to undo on a fresh ticket');
+    assert.equal(orders.canUndo({ status: 'served', status_history: hist('sent', 'preparing', 'ready', 'served') }, { role: 'manager' }).ok, false, 'served is final for undo');
+    assert.equal(orders.canUndo({ status: 'cancelled', status_history: hist('sent', 'cancelled') }, { role: 'kitchen' }).ok, false);
+    assert.equal(orders.canUndo({ status: 'preparing', status_history: hist('sent', 'preparing') }, { role: 'server' }).ok, false, 'servers cannot undo kitchen changes');
+    // Walk-back: an undo cancels the change it reversed, so a
+    // second undo reaches the change before it — never a redo.
+    const once = hist('sent', 'preparing', 'ready'); once.push({ status: 'preparing', undo: true, undid_status: 'ready', at: new Date().toISOString(), by: 'staff-kitchen' });
+    const back = orders.canUndo({ status: 'preparing', status_history: once }, { role: 'kitchen' });
+    assert.equal(back.ok, true, 'the second undo walks back to preparing → sent');
+    assert.equal(back.to, 'sent');
+    const twice = [...once, { status: 'sent', undo: true, undid_status: 'preparing', at: new Date().toISOString(), by: 'staff-kitchen' }];
+    assert.equal(orders.canUndo({ status: 'sent', status_history: twice }, { role: 'kitchen' }).ok, false, 'at sent there is nothing left to undo');
+  });
+  test('ageBand honors facility thresholds', () => {
+    const now = Date.now();
+    const at = (mins) => new Date(now - mins * 60000).toISOString();
+    assert.equal(orders.ageBand(at(3), now, { warn: 10, late: 20 }), 'fresh');
+    assert.equal(orders.ageBand(at(12), now, { warn: 10, late: 20 }), 'aging');
+    assert.equal(orders.ageBand(at(25), now, { warn: 10, late: 20 }), 'late');
+    assert.equal(orders.ageBand(at(7), now, { warn: 5, late: 9 }), 'aging', 'custom thresholds apply');
+    assert.equal(orders.ageBand(at(7), now, null), 'fresh', 'defaults are 10/20');
+  });
+  test('kitchen thresholds validate as a pair', () => {
+    const features = require('../lib/features');
+    assert.equal(features.isValidKitchenThresholds(10, 20), true);
+    assert.equal(features.isValidKitchenThresholds(20, 10), false, 'warn must precede late');
+    assert.equal(features.isValidKitchenThresholds(0, 10), false);
+    assert.equal(features.isValidKitchenThresholds(10.5, 20), false, 'whole minutes only');
+    assert.deepEqual(features.kitchenThresholds({}), { warn: 10, late: 20 });
+    assert.deepEqual(features.kitchenThresholds({ kitchen_warn_minutes: 5, kitchen_late_minutes: 9 }), { warn: 5, late: 9 });
+  });
+});
+
+// ---------- Phase 3: floor plan view-model ----------
+describe('Phase 3 — floor plan view-model (RD-163)', () => {
+  const viewkit = require('../public/viewkit');
+  test('floorStates carries wait time and the diet-alert attention flag', () => {
+    const sentAt = new Date(Date.now() - 12 * 60000).toISOString();
+    const tables = [{ id: 't1', label: 'T1', seats: 2, venue: 'dining_room', shape: 'round', pos_x: 20, pos_y: 30 }];
+    const feed = [{ id: 'o1', table_id: 't1', status: 'sent', sent_at: sentAt, server_id: 's1', server_name: 'Ava', diet_alert: true }];
+    const states = viewkit.floorStates(tables, feed, { now: new Date() });
+    assert.equal(states[0].state, 'sent');
+    assert.ok(states[0].ageMin >= 11, 'wait comes from the real sent timestamp');
+    assert.equal(states[0].attention, true, 'a diet-alert order flags the table');
+  });
+  test('floorPlanHtml places positioned tables and trays the rest', () => {
+    const tables = [
+      { id: 't1', label: 'T1', seats: 2, venue: 'dining_room', shape: 'round', pos_x: 20, pos_y: 30 },
+      { id: 't2', label: 'T2', seats: 4, venue: 'dining_room', shape: 'square', pos_x: null, pos_y: null },
+    ];
+    const states = viewkit.floorStates(tables, [], {});
+    const html = viewkit.floorPlanHtml(states, (s) => String(s), { editable: true, unplacedLabel: 'Not placed yet:' });
+    assert.ok(html.includes('data-plan-table="t1"') && html.includes('left:20%') && html.includes('top:30%'), 'the placed table sits at its saved position');
+    assert.ok(html.includes('in-tray') && html.includes('data-plan-table="t2"'), 'the unplaced table waits in the tray, still draggable');
+    const ro = viewkit.floorPlanHtml(states, (s) => String(s), { editable: false, unplacedLabel: 'Not placed yet:' });
+    assert.ok(ro.includes('data-floor-table="t1"'), 'read-only chips keep the tap path');
+    assert.ok(!ro.includes('draggable="true"'), 'read-only chips are not draggable');
+  });
+});
+
+// ---------- Phase 3: API ----------
+describe('Phase 3 — API (RD-157..RD-166)', () => {
+  test('floor moves, dish photos, idempotent sends, substitution, undo, all-day, digest — per role', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    // An earlier suite's lockout tests leave Ben locked; a manager
+    // unlocks him here (the Phase 2 staff rescue) before sign-in.
+    await call('POST', '/staff/staff-ben/unlock', { cookie: mgr, body: {} });
+    const ben = await login('ben', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const kiosk = await login('kiosk', 'demo-kiosk');
+
+    // --- Setup: table, peanut-allergy resident, dishes. ---
+    const table = await call('POST', '/tables', { cookie: mgr, body: { label: 'P3 Floor', seats: 4, shape: 'round' } });
+    assert.equal(table.status, 201);
+    const resident = await call('POST', '/residents', { cookie: mgr, body: { first_name: 'Phase', last_name: 'Three', apartment_number: 'P3-A' } });
+    assert.equal(resident.status, 201);
+    const diet = await call('PUT', `/residents/${resident.body.id}/dietary`, { cookie: mgr, body: { allergies: ['peanuts'], allergy_details: [{ allergen: 'peanuts', severity: 'severe' }], diet_type: 'regular', texture: 'regular', alcohol_allowed: true } });
+    assert.equal(diet.status, 200);
+    const mkDish = async (name, tags) => {
+      const d = await call('POST', '/menu', { cookie: mgr, body: { name, meal_period: 'lunch', category: 'entrée', allergen_tags: tags, texture: 'regular' } });
+      assert.equal(d.status, 201, JSON.stringify(d.body));
+      return d.body;
+    };
+    const safeSoup = await mkDish('P3 Safe Soup', []);
+    const altSalad = await mkDish('P3 Alt Salad', []);
+    const tomatoSoup = await mkDish('P3 Tomato Soup', []);
+    const peanutBowl = await mkDish('P3 Peanut Bowl', ['peanuts']);
+
+    // --- RD-163: floor-plan moves are manager-only and audited. ---
+    const moved = await call('PATCH', `/tables/${table.body.id}`, { cookie: mgr, body: { pos_x: 22, pos_y: 33 } });
+    assert.equal(moved.status, 200);
+    assert.equal(moved.body.pos_x, 22); assert.equal(moved.body.pos_y, 33);
+    assert.equal((await call('PATCH', `/tables/${table.body.id}`, { cookie: ava, body: { pos_x: 1, pos_y: 1 } })).status, 403, 'a server cannot move a table');
+    const afterAva = await call('GET', '/tables', { cookie: mgr });
+    assert.equal(afterAva.body.find((x) => x.id === table.body.id).pos_x, 22, 'the refused move changed nothing');
+    const audit1 = await call('GET', '/audit', { cookie: mgr });
+    assert.ok(audit1.body.some((a) => a.action === 'table_move' && a.entity_id === table.body.id), 'the move is audited as a move');
+
+    // --- RD-157: dish photos, manager-only, validated. ---
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const photo = await call('PUT', `/menu/${safeSoup.id}/photo`, { cookie: mgr, body: { photo_data_url: png } });
+    assert.equal(photo.status, 200, JSON.stringify(photo.body));
+    assert.equal(photo.body.photo_data_url, png);
+    assert.equal((await call('PUT', `/menu/${safeSoup.id}/photo`, { cookie: ava, body: { photo_data_url: png } })).status, 403, 'servers cannot set dish photos');
+    assert.equal((await call('PUT', `/menu/${safeSoup.id}/photo`, { cookie: mgr, body: { photo_data_url: 'data:text/html;base64,PHNjcmlwdD4=' } })).status, 400, 'only raster images');
+    assert.equal((await call('PUT', `/menu/${safeSoup.id}/photo`, { cookie: mgr, body: { photo_data_url: `data:image/png;base64,${'A'.repeat(700001)}` } })).status, 413, 'oversize refused');
+    const menuNow = await call('GET', '/menu', { cookie: ava });
+    assert.equal(menuNow.body.find((m) => m.id === safeSoup.id).photo_data_url, png, 'the photo rides the menu feed');
+    const photoOff = await call('PUT', `/menu/${safeSoup.id}/photo`, { cookie: mgr, body: { photo_data_url: null } });
+    assert.equal(photoOff.status, 200);
+    assert.equal(photoOff.body.photo_data_url, null);
+
+    // --- Helpers for the order scenarios. ---
+    const seatParty = async (cookie, residentId) => {
+      const p = await call('POST', '/parties', { cookie, body: { table_id: table.body.id, meal_period: 'lunch', seats: [{ seat_number: 1, resident_id: residentId }] } });
+      assert.equal(p.status, 201, JSON.stringify(p.body));
+      return p.body;
+    };
+    const kitchenCount = async () => (await call('GET', '/orders?scope=kitchen', { cookie: kitchen })).body.length;
+
+    // --- RD-158/RD-166: an idempotent send can never duplicate. ---
+    const party1 = await seatParty(ava, resident.body.id);
+    const beforeIdem = await kitchenCount();
+    const send1 = await call('POST', '/orders', { cookie: ava, body: { party_id: party1.id, client_key: 'p3key-idem-0001', items: [{ seat_id: party1.seats[0].id, menu_item_id: safeSoup.id, quantity: 2 }] } });
+    assert.equal(send1.status, 201, JSON.stringify(send1.body));
+    const send2 = await call('POST', '/orders', { cookie: ava, body: { party_id: party1.id, client_key: 'p3key-idem-0001', items: [{ seat_id: party1.seats[0].id, menu_item_id: safeSoup.id, quantity: 2 }] } });
+    assert.equal(send2.status, 200, 'the retry is a dedupe answer, not a new order');
+    assert.equal(send2.body.deduped, true);
+    assert.equal(send2.body.id, send1.body.id, 'the retry returns the original order');
+    assert.equal(await kitchenCount(), beforeIdem + 1, 'exactly ONE order exists after two sends with one key');
+    assert.equal((await call('POST', '/orders', { cookie: ava, body: { party_id: party1.id, client_key: 'bad key!', items: [] } })).status, 400, 'a malformed key is refused');
+    // The keyless path is unchanged.
+    const partyKeyless = await seatParty(ava, resident.body.id);
+    const keyless = await call('POST', '/orders', { cookie: ava, body: { party_id: partyKeyless.id, items: [{ seat_id: partyKeyless.seats[0].id, menu_item_id: tomatoSoup.id, quantity: 1 }] } });
+    assert.equal(keyless.status, 201);
+
+    // Self-order dedupe (kiosk channel).
+    const beforeSelf = await kitchenCount();
+    const self1 = await call('POST', '/self-orders', { cookie: kiosk, body: { resident_id: resident.body.id, meal_period: 'lunch', mode: 'kiosk', client_key: 'p3key-self-0001', items: [{ menu_item_id: safeSoup.id, quantity: 1 }] } });
+    assert.equal(self1.status, 201, JSON.stringify(self1.body));
+    const self2 = await call('POST', '/self-orders', { cookie: kiosk, body: { resident_id: resident.body.id, meal_period: 'lunch', mode: 'kiosk', client_key: 'p3key-self-0001', items: [{ menu_item_id: safeSoup.id, quantity: 1 }] } });
+    assert.equal(self2.status, 200);
+    assert.equal(self2.body.deduped, true);
+    assert.equal(await kitchenCount(), beforeSelf + 1, 'the kiosk retry also created exactly one order');
+
+    // --- RD-164 (server half): a repeated dish turned red by a diet
+    // change is blocked at send, with the reason. ---
+    const resident2 = await call('POST', '/residents', { cookie: mgr, body: { first_name: 'Repeat', last_name: 'Tester', apartment_number: 'P3-B' } });
+    await call('PUT', `/residents/${resident2.body.id}/dietary`, { cookie: mgr, body: { allergies: [], diet_type: 'regular', texture: 'regular', alcohol_allowed: true } });
+    const partyR = await seatParty(ava, resident2.body.id);
+    const firstOrder = await call('POST', '/orders', { cookie: ava, body: { party_id: partyR.id, items: [{ seat_id: partyR.seats[0].id, menu_item_id: tomatoSoup.id, quantity: 1 }, { seat_id: partyR.seats[0].id, menu_item_id: peanutBowl.id, quantity: 1 }] } });
+    assert.equal(firstOrder.status, 201, 'both dishes were safe for this resident at first');
+    const lastOrder = await call('GET', `/residents/${resident2.body.id}/last-order`, { cookie: ava });
+    assert.equal(lastOrder.body.items.length, 2, 'the repeat source holds both dishes');
+    await call('PUT', `/residents/${resident2.body.id}/dietary`, { cookie: mgr, body: { allergies: ['peanuts'], diet_type: 'regular', texture: 'regular', alcohol_allowed: true } });
+    const partyR2 = await seatParty(ava, resident2.body.id);
+    const repeatSend = await call('POST', '/orders', { cookie: ava, body: { party_id: partyR2.id, items: lastOrder.body.items.map((i) => ({ seat_id: partyR2.seats[0].id, menu_item_id: i.menu_item_id, quantity: i.quantity })) } });
+    assert.equal(repeatSend.status, 422, 'the repeat is re-checked live — the peanut dish now blocks');
+    assert.ok(repeatSend.body.blocked.some((b) => b.item_name === 'P3 Peanut Bowl'), 'the block names the dish and its reason rides along');
+
+    // --- RD-159: substitution re-checks, records, and reconciles. ---
+    const partyS = await seatParty(ava, resident.body.id);
+    const subOrder = await call('POST', '/orders', { cookie: ava, body: { party_id: partyS.id, items: [{ seat_id: partyS.seats[0].id, menu_item_id: safeSoup.id, quantity: 1 }] } });
+    assert.equal(subOrder.status, 201);
+    const subItem = subOrder.body.items[0];
+    const badSub = await call('POST', `/orders/${subOrder.body.id}/items/${subItem.id}/substitute`, { cookie: ava, body: { new_menu_item_id: peanutBowl.id } });
+    assert.equal(badSub.status, 422, 'a peanut substitute for a peanut-allergy resident is blocked');
+    assert.ok(badSub.body.blocked[0].conflicts.some((c) => c.type === 'allergen'));
+    const goodSub = await call('POST', `/orders/${subOrder.body.id}/items/${subItem.id}/substitute`, { cookie: ava, body: { new_menu_item_id: altSalad.id } });
+    assert.equal(goodSub.status, 200, JSON.stringify(goodSub.body));
+    const subbedRow = goodSub.body.items.find((i) => i.id === subItem.id);
+    assert.equal(subbedRow.item_name, 'P3 Alt Salad');
+    assert.equal(subbedRow.substituted_from_name, 'P3 Safe Soup', 'the ticket shows subbed: X → Y');
+    assert.equal((await call('POST', `/orders/${subOrder.body.id}/items/${subItem.id}/substitute`, { cookie: ben, body: { new_menu_item_id: tomatoSoup.id } })).status, 403, 'another server cannot substitute on this order');
+    const audit2 = await call('GET', '/audit', { cookie: mgr });
+    assert.ok(audit2.body.some((a) => a.action === 'order_item_substitute' && a.entity_id === subOrder.body.id), 'the substitution is audited');
+    // A manager override can substitute past a block — reasoned, logged.
+    const partyS2 = await seatParty(ava, resident.body.id);
+    const subOrder2 = await call('POST', '/orders', { cookie: ava, body: { party_id: partyS2.id, items: [{ seat_id: partyS2.seats[0].id, menu_item_id: tomatoSoup.id, quantity: 1 }] } });
+    const ovSub = await call('POST', `/orders/${subOrder2.body.id}/items/${subOrder2.body.items[0].id}/substitute`, { cookie: ava, body: { new_menu_item_id: peanutBowl.id, override: { login_name: 'manager', password: 'demo-manager', reason: 'Resident insists; epi-pen at the table.' } } });
+    assert.equal(ovSub.status, 200, JSON.stringify(ovSub.body));
+    const ovLog = await call('GET', '/reports/overrides', { cookie: mgr });
+    assert.ok(ovLog.body.some((r) => r.reason && r.reason.includes('epi-pen')), 'the override and its reason are in the permanent log');
+    // Substitutions stop once the kitchen is done with the ticket.
+    await call('POST', `/orders/${subOrder.body.id}/status`, { cookie: kitchen, body: { to: 'preparing' } });
+    await call('POST', `/orders/${subOrder.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } });
+    await call('POST', `/orders/${subOrder.body.id}/status`, { cookie: ava, body: { to: 'served' } });
+    assert.equal((await call('POST', `/orders/${subOrder.body.id}/items/${subItem.id}/substitute`, { cookie: ava, body: { new_menu_item_id: tomatoSoup.id } })).status, 409, 'no substitutions on a served order');
+
+    // --- RD-160: kitchen undo, server-enforced and audited. ---
+    const partyU = await seatParty(ava, resident.body.id);
+    const undoOrder = await call('POST', '/orders', { cookie: ava, body: { party_id: partyU.id, items: [{ seat_id: partyU.seats[0].id, menu_item_id: tomatoSoup.id, quantity: 1 }] } });
+    assert.equal(undoOrder.status, 201);
+    const undoId = undoOrder.body.id;
+    const kitchenView = await call('GET', '/orders?scope=kitchen', { cookie: kitchen });
+    assert.equal(kitchenView.body.find((o) => o.id === undoId).can_undo, false, 'a fresh ticket offers no undo');
+    await call('POST', `/orders/${undoId}/status`, { cookie: kitchen, body: { to: 'preparing' } });
+    await call('POST', `/orders/${undoId}/status`, { cookie: kitchen, body: { to: 'ready' } });
+    assert.equal((await call('POST', `/orders/${undoId}/undo-status`, { cookie: ava, body: {} })).status, 403, 'servers cannot undo kitchen changes');
+    const undone = await call('POST', `/orders/${undoId}/undo-status`, { cookie: kitchen, body: {} });
+    assert.equal(undone.status, 200, JSON.stringify(undone.body));
+    assert.equal(undone.body.status, 'preparing', 'ready → preparing');
+    const undone2 = await call('POST', `/orders/${undoId}/undo-status`, { cookie: mgr, body: {} });
+    assert.equal(undone2.status, 200);
+    assert.equal(undone2.body.status, 'sent', 'preparing → sent');
+    assert.equal((await call('POST', `/orders/${undoId}/undo-status`, { cookie: kitchen, body: {} })).status, 409, 'an undo cannot itself be undone');
+    const audit3 = await call('GET', '/audit', { cookie: mgr });
+    assert.equal(audit3.body.filter((a) => a.action === 'order_status_undo' && a.entity_id === undoId).length, 2, 'both undos are audited');
+
+    // --- RD-161: kitchen thresholds in Settings. ---
+    assert.equal((await call('PATCH', '/settings', { cookie: mgr, body: { kitchen_warn_minutes: 30, kitchen_late_minutes: 10 } })).status, 400, 'warn must precede late');
+    const thr = await call('PATCH', '/settings', { cookie: mgr, body: { kitchen_warn_minutes: 5, kitchen_late_minutes: 9 } });
+    assert.equal(thr.status, 200);
+    assert.equal(thr.body.kitchen_warn_minutes, 5);
+    await call('PATCH', '/settings', { cookie: mgr, body: { kitchen_warn_minutes: 10, kitchen_late_minutes: 20 } });
+
+    // --- RD-161: all-day count matches the day's orders. ---
+    const allDay = await call('GET', '/kitchen/all-day', { cookie: kitchen });
+    assert.equal(allDay.status, 200);
+    const byName = Object.fromEntries(allDay.body.items.map((i) => [i.name, i]));
+    assert.equal(byName['P3 Safe Soup'].quantity, 3, 'soup: 2 (idem order) + 1 (kiosk) — the subbed one left as salad');
+    assert.equal(byName['P3 Alt Salad'].quantity, 1, 'the substitution counts the dish actually cooked');
+    assert.equal(byName['P3 Tomato Soup'].quantity, 3, 'tomato: keyless 1 + first order 1 + undo order 1 (the override-substituted one left as peanut; the digest section sends one more after this check)');
+    assert.equal(byName['P3 Peanut Bowl'].quantity, 2, 'peanut: first order 1 + override-substituted 1');
+    assert.equal((await call('GET', '/kitchen/all-day', { cookie: ava })).status, 403, 'the all-day count is kitchen/manager only');
+
+    // --- RD-162: the change digest. ---
+    const d1 = await call('GET', '/live/digest', { cookie: ava });
+    assert.equal(d1.status, 200);
+    assert.ok(typeof d1.body.digest === 'string' && d1.body.digest.length >= 8);
+    const d2 = await call('GET', '/live/digest', { cookie: ava });
+    assert.equal(d2.body.digest, d1.body.digest, 'no change → same digest');
+    const partyD = await seatParty(ava, resident.body.id);
+    await call('POST', '/orders', { cookie: ava, body: { party_id: partyD.id, items: [{ seat_id: partyD.seats[0].id, menu_item_id: tomatoSoup.id, quantity: 1 }] } });
+    const d3 = await call('GET', '/live/digest', { cookie: ava });
+    assert.notEqual(d3.body.digest, d1.body.digest, 'a new order changes the digest');
+
+    // --- Floor feed: state + attention flag ride along. ---
+    const floor = await call('GET', '/orders?scope=floor', { cookie: ava });
+    assert.equal(floor.status, 200);
+    assert.ok(floor.body.every((r) => typeof r.diet_alert === 'boolean'), 'every floor row carries the attention flag');
+
+    // --- Demo visitor: read-only across every Phase 3 surface. ---
+    const demoAcct = await call('POST', '/staff/demo-account', { cookie: mgr, body: {} });
+    const demo = await login('demo', demoAcct.body.password);
+    assert.equal((await call('GET', '/live/digest', { cookie: demo })).status, 200, 'the demo visitor sees live state');
+    assert.equal((await call('PATCH', `/tables/${table.body.id}`, { cookie: demo, body: { pos_x: 5, pos_y: 5 } })).status, 403, 'no floor moves');
+    assert.equal((await call('POST', `/orders/${undoId}/undo-status`, { cookie: demo, body: {} })).status, 403, 'no undo');
+    assert.equal((await call('POST', `/orders/${subOrder.body.id}/items/${subItem.id}/substitute`, { cookie: demo, body: { new_menu_item_id: tomatoSoup.id } })).status, 403, 'no substitutions');
+    assert.equal((await call('PUT', `/menu/${safeSoup.id}/photo`, { cookie: demo, body: { photo_data_url: png } })).status, 403, 'no dish photos');
+    assert.equal((await call('GET', '/kitchen/all-day', { cookie: demo })).status, 403, 'no all-day count');
+    const beforeDemoSend = await kitchenCount();
+    assert.equal((await call('POST', '/orders', { cookie: demo, body: { party_id: party1.id, client_key: 'p3key-demo-0001', items: [] } })).status, 403, 'no sends');
+    assert.equal(await kitchenCount(), beforeDemoSend, 'the demo attempts created nothing');
+  });
+});
+
+// ---------- Phase 3: client sources + manifest ----------
+describe('Phase 3 — client sources (RD-157..RD-166)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const pub = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+  test('Phase 3 surfaces exist', () => {
+    const appSrc = pub('app.js');
+    const viewSrc = pub('viewkit.js');
+    const indexSrc = pub('index.html');
+    assert.ok(viewSrc.includes('floorPlanHtml'), 'the floor plan renderer exists (RD-163)');
+    assert.ok(appSrc.includes('wireFloorPlan'), 'managers drag; everyone else taps (RD-163)');
+    assert.ok(appSrc.includes("api('/live/digest')") && appSrc.includes('startLivePoller'), 'one digest poller drives live updates (RD-162)');
+    assert.ok(!appSrc.includes('}, 30000);') || appSrc.includes('data-age-from'), 'the old fixed floor timer is gone');
+    assert.ok(appSrc.includes('rd-pending-sends') && appSrc.includes('client_key'), 'pending sends persist on-device with their keys (RD-166)');
+    assert.ok(appSrc.includes('sendKeyForCart'), 'one key per cart send (RD-158)');
+    assert.ok(appSrc.includes('addItemsWithReport'), 'usual/repeat report what they could not add (RD-164)');
+    assert.ok(appSrc.includes('data-course'), 'per-line course picker rides the course-hold (RD-164)');
+    assert.ok(appSrc.includes('openSubstituteDialog'), 'the substitution dialog exists (RD-159)');
+    assert.ok(appSrc.includes('data-undo') && appSrc.includes('undo-status'), 'the kitchen undo button exists (RD-160)');
+    assert.ok(appSrc.includes('/kitchen/all-day'), 'the all-day panel is wired (RD-161)');
+    assert.ok(appSrc.includes('kdsBeep') && appSrc.includes('AudioContext'), 'the beep is generated in code — no sound files (RD-161)');
+    assert.ok(appSrc.includes('/photo`') || appSrc.includes('/photo\''), 'dish photo upload is wired (RD-157)');
+    assert.ok(indexSrc.includes('floor-view-plan'), 'the Plan toggle exists');
+    assert.ok(indexSrc.includes('kds-allday') && indexSrc.includes('kds-sound'), 'the kitchen panel + sound toggle exist');
+    assert.ok(indexSrc.includes('pending-btn') && indexSrc.includes('net-indicator'), 'the pending/connection indicators exist');
+    assert.ok(indexSrc.includes('apple-touch-icon'), 'the home-screen icon is linked (RD-165)');
+  });
+  test('the manifest is installable-complete (RD-165)', () => {
+    const manifest = JSON.parse(pub('manifest.json'));
+    assert.equal(manifest.display, 'standalone');
+    assert.ok(manifest.name && manifest.short_name && manifest.start_url);
+    assert.equal(manifest.theme_color, '#1d3b2a');
+    const sizes = manifest.icons.map((i) => i.sizes);
+    assert.ok(sizes.includes('192x192') && sizes.includes('512x512'), 'both required icon sizes ship');
+    assert.ok(manifest.icons.some((i) => i.purpose === 'maskable'), 'a maskable icon ships');
+    for (const icon of manifest.icons) {
+      assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', icon.src)), `icon file exists: ${icon.src}`);
+    }
+    const sw = pub('sw.js');
+    assert.ok(sw.includes('/icons/icon-192.png'), 'the icons are in the offline shell');
+  });
+  test('i18n parity holds with the Phase 3 keys', () => {
+    const vm = require('node:vm');
+    const src = pub('app.js');
+    const start = src.indexOf('const I18N = ');
+    const end = src.indexOf('\n};', start);
+    const I18N = vm.runInNewContext(`(${src.slice(start + 'const I18N = '.length, end + 2)})`);
+    assert.deepEqual(Object.keys(I18N.es).sort(), Object.keys(I18N.en).sort(), 'es carries exactly the en key set');
+    for (const key of ['plan_view', 'substitute', 'undo', 'all_day', 'not_sent', 'pending_sends', 'offline', 'draft_found', 'kitchen_times_title']) {
       assert.ok(I18N.en[key], `en has ${key}`);
       assert.ok(I18N.es[key] && I18N.es[key] !== I18N.en[key], `es has a real translation for ${key}`);
     }
