@@ -575,3 +575,34 @@ img,svg,video{max-width:100%}
 .allday-chip{border:1px solid var(--line);border-radius:999px;padding:.25rem .7rem;background:#fff;font-size:.9rem}
 #kds-allday h3{margin:.2rem 0 .6rem}
 @media (max-width:640px){ .floor-plan{height:340px} .fp-chip{min-width:56px;min-height:48px} }
+/* Phase 4 — kiosk mode (RD-168): while the self-order surface is on
+   screen, everything a resident touches is extra-large: buttons at
+   least 64px tall, dish photos big, type scaled up. This exceeds
+   the WCAG 48px target deliberately — the kiosk is used standing,
+   often with limited dexterity or vision. */
+body.kiosk-mode #view-self{font-size:1.3rem}
+body.kiosk-mode #view-self .btn{min-height:64px;font-size:1.1em;padding:1rem 1.4rem}
+body.kiosk-mode #view-self .btn.small{min-height:64px}
+body.kiosk-mode #view-self input,body.kiosk-mode #view-self select,body.kiosk-mode #view-self textarea{font-size:1.15em;padding:1rem;min-height:64px}
+body.kiosk-mode #view-self .menu-item{font-size:1.1em;min-height:132px;padding:1rem}
+body.kiosk-mode #view-self .menu-item .mi-photo{width:120px;height:120px;border-radius:16px}
+body.kiosk-mode #view-self .menu-item .mi-name{font-size:1.25em}
+body.kiosk-mode #view-self .seat-chip{font-size:1.1em;padding:.8rem}
+body.kiosk-mode #view-self .fb-face{width:76px;height:76px;font-size:2.4rem}
+.kiosk-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.kiosk-head h2{margin:0}
+/* Phase 4 — family view (RD-177): simple stacked cards, big
+   targets, dish rows with photos, checkbox dish pickers. */
+#view-family .btn{min-height:56px}
+#view-family input,#view-family select,#view-family textarea{padding:.8rem;font-size:1.05rem}
+.fam-dish{display:flex;gap:.8rem;align-items:flex-start;padding:.55rem 0;border-bottom:1px solid var(--line)}
+.fam-dish:last-child{border-bottom:0}
+.fam-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.55rem;margin:.5rem 0 1rem}
+.fam-check{display:flex;gap:.6rem;align-items:center;border:1px solid var(--line);border-radius:var(--radius-sm);background:#fff;padding:.6rem .7rem;cursor:pointer;min-height:56px;font-weight:600}
+.fam-check input{width:26px;height:26px;flex:none}
+.fam-check .mi-photo{width:52px;height:52px}
+.fam-note{font-weight:700;color:var(--brand)}
+/* Phase 4 — menu board events strip (RD-176). */
+.board-events{margin:0 0 1.2rem;display:grid;gap:.5rem}
+.board-event{background:var(--accent-soft);border:1.5px solid var(--accent);border-radius:16px;padding:.7rem 1rem;font-size:1.25rem;color:var(--ink)}
+.board-event span{color:var(--ink-soft)}

@@ -31,7 +31,11 @@ function storeSet(key, value) {
 const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: storeGet('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: storeGet('rd-large-text') === '1', cycleSel: null, challengeToken: null, account: null, enrolling: false, resetTimer: null, codeTimer: null, activeView: null, allergens: null, ownerGuardDismissed: false, iddsiData: null, iddsiMappings: { food: {}, liquid: {} },
   // Phase 3: live digest (RD-162), kitchen sound (RD-161), and the
   // offline draft / pending-send store (RD-166).
-  liveDigest: null, kdsSound: storeGet('rd-kds-sound') === '1', kdsSnapshot: {}, sendKey: null, sendKeySig: null, draftChecked: false, online: typeof navigator === 'undefined' ? true : navigator.onLine !== false };
+  liveDigest: null, kdsSound: storeGet('rd-kds-sound') === '1', kdsSnapshot: {}, sendKey: null, sendKeySig: null, draftChecked: false, online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  // Phase 4: family session (RD-170..RD-173) and the kiosk
+  // read-aloud preference (RD-169) — on unless this device turned
+  // it off; it is a device preference, like large text.
+  fam: null, speak: storeGet('rd-kiosk-speak') !== '0', selfReviewed: true };
 const money = (cents) => `$${((cents || 0) / 100).toFixed(2)}`;
 
 // B-08: Spanish toggle for staff screens. Static screen chrome is
@@ -52,7 +56,10 @@ const I18N = {
     price_dollars: 'Price (dollars)', missed_notyet: 'The cutoff for this meal has not passed yet in facility time, so nobody is flagged yet.', missed_heading: 'Missed-meal check', facility_time_title: 'Facility time', timezone_label: 'Time zone', meal_hours_title: 'Meal hours', meal_start: 'starts', meal_cutoff: 'cutoff',
     confirm_plan_reset: 'Reset the period for ALL plan accounts? Balances return to the plan allowance.', confirm_demo_remove: 'Remove all demo data? Only the flagged demo records are deleted — your own residents, menus, and staff stay exactly as they are.', confirm_cycle_delete: 'Delete this menu cycle and all its day assignments? Menu items themselves are not deleted.', review_note_label: 'Note for the server (optional)',
     safety_safe: 'Safe', safety_caution: 'Caution', safety_blocked: 'Blocked', not_reviewed: 'Not reviewed', reviewed_by: 'Reviewed by', saving_reviews: 'Saving this form marks the record reviewed by you.', iddsi_food_label: 'IDDSI food level', iddsi_drink_label: 'IDDSI drink level', iddsi_dish_label: 'IDDSI level', iddsi_not_set: 'Not set', cautions_recorded: 'Caution recorded on the order:', override_reason_label: 'Reason (required — kept in the permanent override log)', override_reason_required: 'Type the reason for this override — it is kept in the permanent override log.', override_log_title: 'Permanent override log', override_log_note: 'Every manager override of a safety block, with its reason. This log cannot be edited or deleted in the app.', no_overrides: 'No overrides recorded.', col_when: 'When', col_who: 'Manager', col_resident: 'Resident', col_dish: 'Dish', col_reason: 'Reason', col_asked: 'Asked by', diet_alert_banner: 'Diet changed — now blocked, do not serve', resolve_flag: 'Resolve flag', resolve_reason_ph: 'Why may the kitchen proceed?', allergy_confirm: 'Confirm allergy items', allergy_confirmed_by: 'Allergy items confirmed by', mobility_label: 'Mobility needs', mobility_ph: 'e.g., wheelchair; needs a chair with arms', usual_table_label: 'Usual table', usual_seat_label: 'Usual seat', profile: 'Profile', order_history: 'Order history', no_orders_yet: 'No orders yet.', diet_summary: 'Diet summary', favorites_label: 'Favorites', iddsi_mapping_title: 'IDDSI mapping', iddsi_mapping_body: 'Legacy texture and liquid-thickness values are never mapped automatically. Assign each value in use its IDDSI level; until a value is mapped, orders involving it show a caution instead of a confirmed safe.', needs_mapping: 'Needs mapping', mapping_saved: 'Mapping saved.', col_value: 'Value in use', col_level: 'IDDSI level', unmapped: 'Not mapped', cautions_heading: 'Cautions — allowed, recorded on the order', blocked_heading: 'Blocked — manager override required',
-    plan_view: 'Plan', floor_drag_hint: 'Drag tables to arrange the room — positions save when you drop. Arrow keys move a focused table.', unplaced: 'Not placed yet:', needs_attention: 'Needs attention', add_photo: 'Add photo', dish_photo_for: 'Dish photo', items_added: 'Added to the order', items_not_added: 'Not added', reason_sold_out: 'Sold out (86’d)', reason_not_today: 'Not on today’s menu for this meal', usual_title: 'The usual', repeat_title: 'Same as last time', substitute: 'Substitute', sub_title: 'Substitute dish', subbed: 'Subbed', choose_sub: 'Choose the replacement dish', sub_done: 'Substitution saved.', undo: 'Undo last change', undo_done: 'Last kitchen change undone.', all_day: 'All-day count', all_day_items: 'items on today’s orders', kds_sound: 'Sounds', kitchen_times_title: 'Kitchen warning times', warn_at_label: 'Ticket turns amber at (minutes)', late_at_label: 'Ticket turns red at (minutes)', not_sent: 'Not sent', not_sent_body: 'No connection — this order is saved on this device only. It has NOT reached the kitchen.', pending_sends: 'Pending sends', retry_send: 'Retry send', discard: 'Discard', offline: 'Offline', online: 'Online', draft_found: 'Unsent draft found', draft_body: 'An order draft from earlier is saved on this device. Resume it to keep working on it, or discard it.', resume: 'Resume draft', pending_none: 'No pending sends.', send_saved_pending: 'Saved on this device — not sent yet.' },
+    plan_view: 'Plan', floor_drag_hint: 'Drag tables to arrange the room — positions save when you drop. Arrow keys move a focused table.', unplaced: 'Not placed yet:', needs_attention: 'Needs attention', add_photo: 'Add photo', dish_photo_for: 'Dish photo', items_added: 'Added to the order', items_not_added: 'Not added', reason_sold_out: 'Sold out (86’d)', reason_not_today: 'Not on today’s menu for this meal', usual_title: 'The usual', repeat_title: 'Same as last time', substitute: 'Substitute', sub_title: 'Substitute dish', subbed: 'Subbed', choose_sub: 'Choose the replacement dish', sub_done: 'Substitution saved.', undo: 'Undo last change', undo_done: 'Last kitchen change undone.', all_day: 'All-day count', all_day_items: 'items on today’s orders', kds_sound: 'Sounds', kitchen_times_title: 'Kitchen warning times', warn_at_label: 'Ticket turns amber at (minutes)', late_at_label: 'Ticket turns red at (minutes)', not_sent: 'Not sent', not_sent_body: 'No connection — this order is saved on this device only. It has NOT reached the kitchen.', pending_sends: 'Pending sends', retry_send: 'Retry send', discard: 'Discard', offline: 'Offline', online: 'Online', draft_found: 'Unsent draft found', draft_body: 'An order draft from earlier is saved on this device. Resume it to keep working on it, or discard it.', resume: 'Resume draft', pending_none: 'No pending sends.', send_saved_pending: 'Saved on this device — not sent yet.',
+    kiosk_speak: 'Read aloud', kiosk_speak_on: 'Read aloud on', kiosk_speak_off: 'Read aloud off', kiosk_for: 'Ordering for', kiosk_added: 'added to your order', kiosk_blocked: "This dish isn't safe for you — a staff member can help you pick another.", kiosk_not_reviewed: "We haven't finished checking your dietary record yet — a staff member can help you choose.", kiosk_caution: 'Your order is sent. A staff member will double-check one dish with you.', kiosk_sent: 'Thank you — your order is with the kitchen.', kiosk_sent_room: 'Thank you — your order is with the kitchen and will be brought to your room.', self_this_is_me: 'This is me', self_add_first: 'Add at least one dish first.', self_nothing: 'Nothing added yet. Tap dishes to add them.',
+    fam_signin_title: 'Family sign in', fam_signin_note: 'For family members with an invitation from the dining team.', fam_email: 'Email', fam_password: 'Password', fam_signin_btn: 'Sign in', fam_invite_title: 'Have an invite?', fam_invite_note: 'Enter the invite code the dining team gave you, then choose your password.', fam_invite_code: 'Invite code', fam_new_password: 'Choose a password', fam_accept_btn: 'Create my account', fam_created: 'Your account is created. Sign in above — the dining team will confirm consent, and then this screen opens fully.', fam_waiting_title: 'One more step', fam_waiting_body: 'Your account is ready. Before you can see menus or book meals, the facility records consent for your resident. Please ask the dining team — this screen opens as soon as it is recorded.', fam_for: 'Family access for', fam_menu: 'Menu', fam_book_title: 'Book a guest meal', fam_book_note: "Book dishes for your resident and for guests joining them. The resident's dishes are checked against their dietary record, just like any order.", fam_date: 'Date', fam_resident_dishes: 'Dishes for your resident', fam_guest_dishes: 'Dishes for guests', fam_guest_name: 'Guest name(s)', fam_guest_count: 'How many guests', fam_book_btn: 'Send booking for staff review', fam_booked: 'Booking sent. The dining team will review it — watch the status below.', fam_my_bookings: 'My guest-meal bookings', fam_none_bookings: 'No bookings yet.', fam_pref_title: 'Send a preference', fam_pref_note: 'Tell the team what your resident likes or dislikes. Staff review every preference before it is added to the resident’s notes. Preferences never change the dietary record — only the care team can do that.', fam_pref_kind: 'Kind', fam_like: 'Likes', fam_dislike: 'Dislikes', fam_note_kind: 'Note', fam_pref_dish: 'Dish (optional)', fam_pref_text: 'Preference', fam_pref_send: 'Send for staff review', fam_pref_sent: 'Sent. Staff will review it.', fam_my_prefs: 'My preferences', fam_none_prefs: 'No preferences sent yet.', fam_status_pending_review: 'Waiting for staff review', fam_status_pending: 'Waiting for review', fam_status_approved: 'Approved', fam_status_declined: 'Declined', fam_status_released: 'Sent to the kitchen', fam_status_cancelled: 'Cancelled', fam_status_booked: 'Booked', fam_res_title: 'Table reservations', fam_res_book: 'Book a table', fam_table: 'Table', fam_party_size: 'People in total', fam_res_btn: 'Book the table', fam_res_booked: 'Table booked.', fam_my_res: 'Upcoming reservations', fam_none_res: 'No upcoming reservations.', fam_events_title: 'Coming up at the facility', fam_none_events: 'No events coming up.', fam_all_day: 'All day', fam_birthday: 'Birthday', fam_today: 'today', fam_in_days: 'in {n} days', fam_res_conflict: 'That table is already reserved for that meal. Choose another table or another meal.', res_today: "Today's reservations", res_none: 'No reservations today.', ev_today: "Today's events", ev_none: 'No events today.', guests_word: 'guests',
+    mf_title: 'Family & events', mf_invites: 'Family invitations', mf_invite_note: 'An invitation creates one family account for one resident. Share the invite link or code with the family member yourself — email is not configured, so nothing is sent automatically.', mf_family_name: 'Family member name', mf_create_invite: 'Create invitation', mf_invite_created: 'Invitation created — share this link or code once; it cannot be shown again.', mf_accounts: 'Family accounts & consent', mf_consent_note: 'Consent is recorded by the manager on the resident’s behalf, per facility practice. Note below how consent was given (for example, a signed form on file). Nothing is visible to the family account until consent is recorded; revoking it stops access immediately.', mf_grant: 'Record consent', mf_revoke: 'Revoke', mf_deactivate: 'Deactivate account', mf_scope: 'Scope', mf_notes: 'Notes (how consent was given)', mf_no_consent: 'No consent recorded', mf_pref_queue: 'Preference review queue', mf_gm_queue: 'Guest-meal bookings', mf_approve: 'Approve', mf_decline: 'Decline', mf_release: 'Release to kitchen', mf_review_note: 'Note (optional)', mf_reservations: 'Reservations', mf_events: 'Special events', mf_event_title: 'Event title', mf_add_event: 'Add event', mf_birthdays: 'Upcoming birthdays (30 days)', mf_turning: 'turns', mf_invited_for: 'Invited for', mf_revoke_invite: 'Revoke invite' },
   es: { signin: 'Inicio de sesión del personal', signin_btn: 'Iniciar sesión', family_menu: 'Menú familiar — vea los platos de esta semana', family_title: 'Menú para familias', family_note: 'Los valores nutricionales los ingresa el centro. Los artículos marcados como "no ingresado" no tienen valores registrados.', tab_orders: 'Mis pedidos', tab_table: 'Mesa nueva', tab_residents: 'Residentes', tab_preorders: 'Pedidos anticipados', tab_handover: 'Entrega de turno', tab_menu: 'Menú', tab_staff: 'Personal y turnos', tab_plans: 'Planes de comida', tab_reports: 'Informes', tab_settings: 'Ajustes', kitchen_now: 'Cocina ahora', my_orders: 'Mis pedidos de hoy', preorders_title: 'Pedidos anticipados — planifique una comida', preorders_note: 'Elija un residente, una fecha y una comida. Un gerente revisa cada pedido anticipado antes de que llegue a la cocina.', po_save: 'Guardar pedido anticipado', po_submit: 'Guardar y enviar a revisión del gerente', po_mine: 'Mis pedidos anticipados', handover_title: 'Notas de entrega de turno', handover_new: 'Nueva nota para el siguiente turno', handover_add: 'Agregar nota', course: 'Tiempo para los próximos platos', order_type: 'Tipo de pedido', voice: 'Nota de voz / repetir', review: 'Revisar', send: 'Enviar todo el pedido a la cocina', kds_load: 'Carga de cocina', kds_tickets: 'Tickets (más antiguos primero)', station: 'Estación', venue: 'Lugar', self_title: 'Pida su comida', self_note: 'Encuentre su nombre, elija sus platos y envíe. Si un plato no es adecuado para su registro dietético, un miembro del personal le ayudará a elegir otro.', self_where: '¿Dónde comerá?', meal: 'Comida', self_send: 'Enviar mi pedido',
     view_server: 'Vista del mesero', view_kitchen: 'Vista de cocina', view_manager: 'Vista del gerente', back: 'Atrás', my_account: 'Mi cuenta', resident_lookup: 'Buscar residentes', board86: 'Tablero 86 — toque para marcar agotado / disponible', search_resident: 'Buscar residente', service_date: 'Fecha de servicio', your_name_apt: 'Su nombre o número de apartamento',
     close: 'Cerrar', cancel: 'Cancelar', save: 'Guardar', saved: 'Guardado.', remove: 'Quitar', add: 'Agregar', dlg_ok: 'Aceptar', loading: 'Cargando…', pw_show: 'Mostrar', pw_hide: 'Ocultar',
@@ -66,7 +73,10 @@ const I18N = {
     price_dollars: 'Precio (dólares)', missed_notyet: 'La hora límite de esta comida aún no ha pasado en la hora del centro, así que todavía no se marca a nadie.', missed_heading: 'Control de comidas perdidas', facility_time_title: 'Hora del centro', timezone_label: 'Zona horaria', meal_hours_title: 'Horario de comidas', meal_start: 'empieza', meal_cutoff: 'límite',
     confirm_plan_reset: '¿Restablecer el período para TODAS las cuentas de planes? Los saldos vuelven a la asignación del plan.', confirm_demo_remove: '¿Eliminar todos los datos de demostración? Solo se eliminan los registros marcados como demostración — sus propios residentes, menús y personal quedan exactamente como están.', confirm_cycle_delete: '¿Eliminar este ciclo de menú y todas sus asignaciones de días? Los platos en sí no se eliminan.', review_note_label: 'Nota para el mesero (opcional)',
     safety_safe: 'Seguro', safety_caution: 'Precaución', safety_blocked: 'Bloqueado', not_reviewed: 'Sin revisar', reviewed_by: 'Revisado por', saving_reviews: 'Guardar este formulario marca el registro como revisado por usted.', iddsi_food_label: 'Nivel IDDSI de alimentos', iddsi_drink_label: 'Nivel IDDSI de bebidas', iddsi_dish_label: 'Nivel IDDSI', iddsi_not_set: 'Sin asignar', cautions_recorded: 'Precaución registrada en el pedido:', override_reason_label: 'Motivo (obligatorio — se guarda en el registro permanente de autorizaciones)', override_reason_required: 'Escriba el motivo de esta autorización — se guarda en el registro permanente.', override_log_title: 'Registro permanente de autorizaciones', override_log_note: 'Cada autorización de un gerente sobre un bloqueo de seguridad, con su motivo. Este registro no se puede editar ni eliminar en la aplicación.', no_overrides: 'No hay autorizaciones registradas.', col_when: 'Cuándo', col_who: 'Gerente', col_resident: 'Residente', col_dish: 'Plato', col_reason: 'Motivo', col_asked: 'Solicitado por', diet_alert_banner: 'La dieta cambió — ahora está bloqueado, no servir', resolve_flag: 'Resolver marca', resolve_reason_ph: '¿Por qué puede continuar la cocina?', allergy_confirm: 'Confirmar platos con alérgenos', allergy_confirmed_by: 'Platos con alérgenos confirmados por', mobility_label: 'Necesidades de movilidad', mobility_ph: 'p. ej., silla de ruedas; necesita una silla con brazos', usual_table_label: 'Mesa habitual', usual_seat_label: 'Asiento habitual', profile: 'Perfil', order_history: 'Historial de pedidos', no_orders_yet: 'Aún no hay pedidos.', diet_summary: 'Resumen de la dieta', favorites_label: 'Favoritos', iddsi_mapping_title: 'Asignación IDDSI', iddsi_mapping_body: 'Los valores antiguos de textura y espesor de líquidos nunca se asignan automáticamente. Asigne a cada valor en uso su nivel IDDSI; hasta que un valor esté asignado, los pedidos que lo incluyan muestran una precaución en lugar de un seguro confirmado.', needs_mapping: 'Necesita asignación', mapping_saved: 'Asignación guardada.', col_value: 'Valor en uso', col_level: 'Nivel IDDSI', unmapped: 'Sin asignar', cautions_heading: 'Precauciones — permitido, registrado en el pedido', blocked_heading: 'Bloqueado — se requiere autorización del gerente',
-    plan_view: 'Plano', floor_drag_hint: 'Arrastre las mesas para organizar el salón — las posiciones se guardan al soltar. Las flechas del teclado mueven una mesa enfocada.', unplaced: 'Aún sin colocar:', needs_attention: 'Necesita atención', add_photo: 'Agregar foto', dish_photo_for: 'Foto del plato', items_added: 'Agregado al pedido', items_not_added: 'No agregado', reason_sold_out: 'Agotado (86)', reason_not_today: 'No está en el menú de hoy para esta comida', usual_title: 'Lo habitual', repeat_title: 'Igual que la última vez', substitute: 'Sustituir', sub_title: 'Sustituir plato', subbed: 'Sustituido', choose_sub: 'Elija el plato de reemplazo', sub_done: 'Sustitución guardada.', undo: 'Deshacer último cambio', undo_done: 'Último cambio de cocina deshecho.', all_day: 'Conteo del día', all_day_items: 'platos en los pedidos de hoy', kds_sound: 'Sonidos', kitchen_times_title: 'Tiempos de aviso de cocina', warn_at_label: 'El ticket se pone ámbar a los (minutos)', late_at_label: 'El ticket se pone rojo a los (minutos)', not_sent: 'No enviado', not_sent_body: 'Sin conexión — este pedido está guardado solo en este dispositivo. NO ha llegado a la cocina.', pending_sends: 'Envíos pendientes', retry_send: 'Reintentar envío', discard: 'Descartar', offline: 'Sin conexión', online: 'En línea', draft_found: 'Borrador sin enviar encontrado', draft_body: 'Hay un borrador de pedido de antes guardado en este dispositivo. Reanúdelo para seguir trabajando en él, o descártelo.', resume: 'Reanudar borrador', pending_none: 'No hay envíos pendientes.', send_saved_pending: 'Guardado en este dispositivo — aún no enviado.' },
+    plan_view: 'Plano', floor_drag_hint: 'Arrastre las mesas para organizar el salón — las posiciones se guardan al soltar. Las flechas del teclado mueven una mesa enfocada.', unplaced: 'Aún sin colocar:', needs_attention: 'Necesita atención', add_photo: 'Agregar foto', dish_photo_for: 'Foto del plato', items_added: 'Agregado al pedido', items_not_added: 'No agregado', reason_sold_out: 'Agotado (86)', reason_not_today: 'No está en el menú de hoy para esta comida', usual_title: 'Lo habitual', repeat_title: 'Igual que la última vez', substitute: 'Sustituir', sub_title: 'Sustituir plato', subbed: 'Sustituido', choose_sub: 'Elija el plato de reemplazo', sub_done: 'Sustitución guardada.', undo: 'Deshacer último cambio', undo_done: 'Último cambio de cocina deshecho.', all_day: 'Conteo del día', all_day_items: 'platos en los pedidos de hoy', kds_sound: 'Sonidos', kitchen_times_title: 'Tiempos de aviso de cocina', warn_at_label: 'El ticket se pone ámbar a los (minutos)', late_at_label: 'El ticket se pone rojo a los (minutos)', not_sent: 'No enviado', not_sent_body: 'Sin conexión — este pedido está guardado solo en este dispositivo. NO ha llegado a la cocina.', pending_sends: 'Envíos pendientes', retry_send: 'Reintentar envío', discard: 'Descartar', offline: 'Sin conexión', online: 'En línea', draft_found: 'Borrador sin enviar encontrado', draft_body: 'Hay un borrador de pedido de antes guardado en este dispositivo. Reanúdelo para seguir trabajando en él, o descártelo.', resume: 'Reanudar borrador', pending_none: 'No hay envíos pendientes.', send_saved_pending: 'Guardado en este dispositivo — aún no enviado.',
+    kiosk_speak: 'Lectura en voz alta', kiosk_speak_on: 'Lectura en voz alta activada', kiosk_speak_off: 'Lectura en voz alta desactivada', kiosk_for: 'Pedido para', kiosk_added: 'agregado a su pedido', kiosk_blocked: 'Este plato no es seguro para usted — un miembro del personal puede ayudarle a elegir otro.', kiosk_not_reviewed: 'Aún no hemos terminado de revisar su registro dietético — un miembro del personal puede ayudarle a elegir.', kiosk_caution: 'Su pedido fue enviado. Un miembro del personal revisará un plato con usted.', kiosk_sent: 'Gracias — su pedido está en la cocina.', kiosk_sent_room: 'Gracias — su pedido está en la cocina y se lo llevarán a su habitación.', self_this_is_me: 'Soy yo', self_add_first: 'Primero agregue al menos un plato.', self_nothing: 'Aún no hay nada. Toque los platos para agregarlos.',
+    fam_signin_title: 'Acceso para familiares', fam_signin_note: 'Para familiares con una invitación del equipo del comedor.', fam_email: 'Correo electrónico', fam_password: 'Contraseña', fam_signin_btn: 'Iniciar sesión', fam_invite_title: '¿Tiene una invitación?', fam_invite_note: 'Ingrese el código de invitación que le dio el equipo del comedor y luego elija su contraseña.', fam_invite_code: 'Código de invitación', fam_new_password: 'Elija una contraseña', fam_accept_btn: 'Crear mi cuenta', fam_created: 'Su cuenta fue creada. Inicie sesión arriba — el equipo del comedor confirmará el consentimiento y luego esta pantalla se abrirá por completo.', fam_waiting_title: 'Un paso más', fam_waiting_body: 'Su cuenta está lista. Antes de que pueda ver menús o reservar comidas, el centro registra el consentimiento de su residente. Pregunte al equipo del comedor — esta pantalla se abrirá en cuanto se registre.', fam_for: 'Acceso familiar para', fam_menu: 'Menú', fam_book_title: 'Reservar una comida con invitados', fam_book_note: 'Reserve platos para su residente y para los invitados que lo acompañen. Los platos del residente se revisan contra su registro dietético, como cualquier pedido.', fam_date: 'Fecha', fam_resident_dishes: 'Platos para su residente', fam_guest_dishes: 'Platos para los invitados', fam_guest_name: 'Nombre de los invitados', fam_guest_count: 'Cuántos invitados', fam_book_btn: 'Enviar la reserva a revisión del personal', fam_booked: 'Reserva enviada. El equipo del comedor la revisará — vea el estado abajo.', fam_my_bookings: 'Mis reservas de comidas con invitados', fam_none_bookings: 'Aún no hay reservas.', fam_pref_title: 'Enviar una preferencia', fam_pref_note: 'Cuente al equipo qué le gusta o no le gusta a su residente. El personal revisa cada preferencia antes de agregarla a las notas del residente. Las preferencias nunca cambian el registro dietético — solo el equipo de cuidados puede hacerlo.', fam_pref_kind: 'Tipo', fam_like: 'Le gusta', fam_dislike: 'No le gusta', fam_note_kind: 'Nota', fam_pref_dish: 'Plato (opcional)', fam_pref_text: 'Preferencia', fam_pref_send: 'Enviar a revisión del personal', fam_pref_sent: 'Enviado. El personal lo revisará.', fam_my_prefs: 'Mis preferencias', fam_none_prefs: 'Aún no ha enviado preferencias.', fam_status_pending_review: 'En espera de revisión del personal', fam_status_pending: 'En espera de revisión', fam_status_approved: 'Aprobada', fam_status_declined: 'Rechazada', fam_status_released: 'Enviado a la cocina', fam_status_cancelled: 'Cancelada', fam_status_booked: 'Reservada', fam_res_title: 'Reservas de mesa', fam_res_book: 'Reservar una mesa', fam_table: 'Mesa', fam_party_size: 'Personas en total', fam_res_btn: 'Reservar la mesa', fam_res_booked: 'Mesa reservada.', fam_my_res: 'Próximas reservas', fam_none_res: 'No hay próximas reservas.', fam_events_title: 'Próximamente en el centro', fam_none_events: 'No hay eventos próximos.', fam_all_day: 'Todo el día', fam_birthday: 'Cumpleaños', fam_today: 'hoy', fam_in_days: 'en {n} días', fam_res_conflict: 'Esa mesa ya está reservada para esa comida. Elija otra mesa u otra comida.', res_today: 'Reservas de hoy', res_none: 'No hay reservas hoy.', ev_today: 'Eventos de hoy', ev_none: 'No hay eventos hoy.', guests_word: 'invitados',
+    mf_title: 'Familia y eventos', mf_invites: 'Invitaciones para familiares', mf_invite_note: 'Una invitación crea una cuenta familiar para un residente. Comparta el enlace o código de invitación con el familiar usted mismo — el correo no está configurado, así que no se envía nada automáticamente.', mf_family_name: 'Nombre del familiar', mf_create_invite: 'Crear invitación', mf_invite_created: 'Invitación creada — comparta este enlace o código una vez; no se puede volver a mostrar.', mf_accounts: 'Cuentas familiares y consentimiento', mf_consent_note: 'El consentimiento lo registra el gerente en nombre del residente, según la práctica del centro. Anote abajo cómo se dio el consentimiento (por ejemplo, un formulario firmado en archivo). La cuenta familiar no ve nada hasta que se registra el consentimiento; revocarlo detiene el acceso de inmediato.', mf_grant: 'Registrar consentimiento', mf_revoke: 'Revocar', mf_deactivate: 'Desactivar cuenta', mf_scope: 'Alcance', mf_notes: 'Notas (cómo se dio el consentimiento)', mf_no_consent: 'Sin consentimiento registrado', mf_pref_queue: 'Cola de revisión de preferencias', mf_gm_queue: 'Reservas de comidas con invitados', mf_approve: 'Aprobar', mf_decline: 'Rechazar', mf_release: 'Enviar a la cocina', mf_review_note: 'Nota (opcional)', mf_reservations: 'Reservas', mf_events: 'Eventos especiales', mf_event_title: 'Título del evento', mf_add_event: 'Agregar evento', mf_birthdays: 'Cumpleaños próximos (30 días)', mf_turning: 'cumple', mf_invited_for: 'Invitado para', mf_revoke_invite: 'Revocar invitación' },
 };
 // Phase 1 (RD-138): server error strings the client shows raw are
 // mapped here, so a Spanish session never surfaces an English error.
@@ -91,6 +101,13 @@ const ERR_ES = {
   'Some items cannot be ordered for this resident because of their dietary record or meal plan. Please ask a staff member for help.': 'Algunos platos no se pueden pedir para este residente por su registro dietético o plan de comidas. Pida ayuda a un miembro del personal.',
   'Dietary hard stop: this pre-order conflicts with the resident dietary record. A manager override is required.': 'Bloqueo dietético: este pedido anticipado entra en conflicto con el registro dietético del residente. Se requiere la autorización de un gerente.',
   'Hard stop: the substitute conflicts with a resident dietary record or meal plan. A manager override is required.': 'Bloqueo de seguridad: el sustituto entra en conflicto con el registro dietético o el plan de comidas de un residente. Se requiere la autorización de un gerente.',
+  'Your family access is not active yet. The facility records a resident consent before a family account can see menus, book meals, or send preferences. Please ask the dining team — once consent is recorded, this screen opens.': 'Su acceso familiar aún no está activo. El centro registra un consentimiento del residente antes de que una cuenta familiar pueda ver menús, reservar comidas o enviar preferencias. Pregunte al equipo del comedor — en cuanto se registre el consentimiento, esta pantalla se abrirá.',
+  'A dish chosen for the resident conflicts with their dietary record, so this booking cannot be saved. Please choose a different dish — the dining team can help.': 'Un plato elegido para el residente entra en conflicto con su registro dietético, así que esta reserva no se puede guardar. Elija otro plato — el equipo del comedor puede ayudarle.',
+  'Email or password is not correct.': 'El correo o la contraseña no son correctos.',
+  'Family sign in required.': 'Es necesario iniciar sesión como familiar.',
+  'That invite is not valid — it may have expired, already been used, or been withdrawn. Ask the dining team for a new invite.': 'Esa invitación no es válida — puede haber vencido, ya haberse usado o haber sido retirada. Pida una nueva invitación al equipo del comedor.',
+  'You can only book for the resident linked to your account.': 'Solo puede reservar para el residente vinculado a su cuenta.',
+  'Choose at least one dish — for the resident, for a guest, or both.': 'Elija al menos un plato — para el residente, para un invitado, o para ambos.',
   'That dish is already on the ticket.': 'Ese plato ya está en el ticket.',
   'The substitute dish no longer exists.': 'El plato sustituto ya no existe.',
   'There is no recorded status change to undo on this order.': 'No hay ningún cambio de estado registrado para deshacer en este pedido.',
@@ -111,6 +128,7 @@ function applyLang() {
   document.documentElement.lang = state.lang === 'es' ? 'es' : 'en';
   renderKdsSoundToggle();
   renderPendingIndicator();
+  renderSpeakToggle();
 }
 
 // Wave 9: large-text mode for resident-facing surfaces (kiosk /
@@ -122,6 +140,36 @@ function applyLargeText() {
   document.body.classList.toggle('large-text', state.largeText);
   const btn = $('text-toggle');
   if (btn) btn.textContent = state.largeText ? 'A− Regular text' : 'A+ Large text';
+}
+// ---------------- Phase 4: kiosk read-aloud (RD-169) ----------------
+// speechSynthesis only — no external text-to-speech service, no
+// network, nothing recorded. The toggle lives on the kiosk screen
+// and persists per device. Speaking follows the interface language:
+// the EN/ES toggle switches the utterance language (and the chosen
+// voice) with the text. Browsers may refuse speech before the first
+// tap on the device; the kiosk's first tap is the resident picking
+// their name, and outcomes are spoken after taps, so this stays
+// within those policies in practice.
+function speak(text) {
+  if (!state.speak || !text) return;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    const u = new SpeechSynthesisUtterance(String(text));
+    const want = state.lang === 'es' ? 'es' : 'en';
+    u.lang = state.lang === 'es' ? 'es-ES' : 'en-US';
+    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+    const voice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(want));
+    if (voice) u.voice = voice;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+  } catch { /* speech is an aid, never a blocker */ }
+}
+function renderSpeakToggle() {
+  const btn = $('self-speak');
+  if (!btn) return;
+  btn.setAttribute('aria-pressed', state.speak ? 'true' : 'false');
+  btn.textContent = `${state.speak ? '🔊' : '🔇'} ${t('kiosk_speak')}`;
+  btn.title = state.speak ? t('kiosk_speak_on') : t('kiosk_speak_off');
 }
 // Wave 9: skeleton loading rows in the design system's shapes, shown
 // while a screen's first data is in flight (never as fake content).
@@ -645,12 +693,26 @@ async function boot() {
   if (meRes.status === 'fulfilled') {
     state.me = meRes.value;
     showApp();
-  } else { showLogin(); checkSetup(); }
+  } else {
+    // Phase 4: no staff session — a family session may still be
+    // live on this device. The two are checked separately, always.
+    const fam = await api('/family/me').catch(() => null);
+    if (fam) { state.fam = fam; showFamily(); }
+    else { showLogin(); checkSetup(); }
+  }
+  // Phase 4: an invite link lands on the login screen with its
+  // code in the address — prefill the invite form from it.
+  try {
+    const inv = new URLSearchParams(location.search).get('invite');
+    if (inv && $('fam-invite-code')) $('fam-invite-code').value = inv;
+  } catch { /* a malformed address never blocks sign-in */ }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 function showLogin() {
   $('boot-loading').hidden = true;
+  document.body.classList.remove('kiosk-mode');
   $('view-login').hidden = false; $('view-server').hidden = true; $('view-kitchen').hidden = true; $('view-manager').hidden = true; $('view-self').hidden = true; $('view-account').hidden = true;
+  const famView = $('view-family'); if (famView) famView.hidden = true;
   $('view-switcher').hidden = true; $('owner-guard').hidden = true;
   $('signout').hidden = true; $('account-btn').hidden = true; $('demo-badge').hidden = true; $('who').textContent = '';
   state.challengeToken = null;
@@ -680,6 +742,10 @@ function showView(name) {
     const el = $(`view-${v}`);
     if (el) el.hidden = v !== name;
   }
+  // Phase 4 (RD-168): kiosk mode is on exactly while the self-order
+  // surface is on screen — large photos, ≥64px targets, big type.
+  document.body.classList.toggle('kiosk-mode', name === 'self');
+  if (name === 'self') renderSpeakToggle();
   $('view-account').hidden = true;
   document.querySelectorAll('#view-switcher .vs-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
   if (name === 'server') { loadServerHome(); loadTables(); }
@@ -698,7 +764,7 @@ function showApp() {
   $('account-btn').hidden = isDemo;
   $('view-switcher').hidden = !(role === 'manager' || isDemo);
   document.querySelectorAll('#view-server .tab').forEach((tb) => { tb.hidden = isDemo && ['party', 'preorders', 'handover'].includes(tb.dataset.tab); });
-  document.querySelectorAll('#view-manager .tab').forEach((tb) => { tb.hidden = isDemo && ['staff', 'cycles', 'plans', 'preorders', 'features', 'settings'].includes(tb.dataset.mtab); });
+  document.querySelectorAll('#view-manager .tab').forEach((tb) => { tb.hidden = isDemo && ['staff', 'cycles', 'plans', 'preorders', 'features', 'settings', 'family'].includes(tb.dataset.mtab); });
   const kds86 = $('kds-86');
   if (kds86 && kds86.closest('.card')) kds86.closest('.card').hidden = isDemo;
   applyFeatures();
@@ -839,7 +905,13 @@ $('account-back').addEventListener('click', () => {
   $('view-account').hidden = true;
   showView(state.activeView || defaultViewFor(state.me.role));
 });
-$('signout').addEventListener('click', async () => { await api('/logout', { method: 'POST' }); location.reload(); });
+$('signout').addEventListener('click', async () => {
+  // Phase 4: a family session signs out through the family route —
+  // the two session types never share a logout path.
+  if (state.fam) { await api('/family/logout', { method: 'POST' }).catch(() => {}); }
+  else { await api('/logout', { method: 'POST' }); }
+  location.reload();
+});
 $('pending-btn').addEventListener('click', () => openPendingPanel());
 
 // First-run setup: on a fresh deployment there are no staff accounts, so
@@ -1122,8 +1194,9 @@ document.querySelectorAll('#view-server .tab').forEach((t) => t.addEventListener
 }));
 document.querySelectorAll('#view-manager .tab').forEach((t) => t.addEventListener('click', () => {
   document.querySelectorAll('#view-manager .tab').forEach((x) => x.classList.toggle('active', x === t));
-  for (const name of ['home', 'residents', 'menu', 'cycles', 'staff', 'plans', 'preorders', 'reports', 'features', 'settings']) $(`mtab-${name}`).hidden = name !== t.dataset.mtab;
+  for (const name of ['home', 'residents', 'menu', 'cycles', 'staff', 'plans', 'preorders', 'reports', 'features', 'settings', 'family']) $(`mtab-${name}`).hidden = name !== t.dataset.mtab;
   if (t.dataset.mtab === 'home') loadManagerHome();
+  if (t.dataset.mtab === 'family') loadManagerFamily();
   if (t.dataset.mtab === 'residents') loadManagerResidents();
   if (t.dataset.mtab === 'menu') loadManagerMenu();
   if (t.dataset.mtab === 'cycles') loadCycles();
@@ -1160,7 +1233,27 @@ async function loadServerHome() {
   $('my-orders').innerHTML = orders.length ? orders.slice().reverse().map(orderCard).join('') : ResiView.emptyState('🧾', 'No orders yet today', 'Tap a free table on the floor above — or start from the New table tab — and the orders you send will appear here with their live status.', '');
   bindOrderCardActions($('my-orders'));
   loadFloor();
+  loadHomeDayStrips();
   await loadP;
+}
+// Phase 4 (RD-174/RD-176): the day's reservations and events ride
+// the server home, under the floor — the two lists a server checks
+// before seating anyone. Both default to facility-local today on
+// the server; the client just renders what it is given.
+async function loadHomeDayStrips() {
+  const resBox = $('home-reservations');
+  if (resBox) {
+    const data = await api('/reservations').catch(() => ({ reservations: [] }));
+    const rows = (data.reservations || []).filter((x) => x.status === 'booked');
+    resBox.innerHTML = rows.length ? rows.map((x) => `<div class="result-row"><div><strong>${esc(x.table_label || '')}</strong> · ${esc(x.meal_period)} · ${esc(x.resident_name || '')}<br><span class="muted">${x.party_size} · ${x.guest_count ? `${x.guest_count} ${esc(t('guests_word'))} · ` : ''}${esc(x.guest_name || '')}${x.note ? ` · ${esc(x.note)}` : ''}</span></div></div>`).join('')
+      : `<p class="muted">${esc(t('res_none'))}</p>`;
+  }
+  const evBox = $('home-events');
+  if (evBox) {
+    const rows = await api('/events?days=0').catch(() => []);
+    evBox.innerHTML = rows.length ? rows.map((e) => `<div class="result-row"><div><strong>${esc(e.title)}</strong><br><span class="muted">${e.meal_period ? esc(e.meal_period) : esc(t('fam_all_day'))}${e.venue ? ` · ${esc(e.venue)}` : ''}${e.note ? `<br>${esc(e.note)}` : ''}</span></div></div>`).join('')
+      : `<p class="muted">${esc(t('ev_none'))}</p>`;
+  }
 }
 // Phase 2 (RD-153): a manager resolves a ticket's diet-change flags
 // with a typed reason (kept on the ticket record and the audit log).
@@ -3196,6 +3289,13 @@ async function loadManagerPreorders() {
 }
 
 // ---------------- Self-ordering (Wave 5) ----------------
+// Phase 4 (RD-169): the read-aloud toggle rides the kiosk screen.
+$('self-speak').addEventListener('click', () => {
+  state.speak = !state.speak;
+  storeSet('rd-kiosk-speak', state.speak ? '1' : '0');
+  renderSpeakToggle();
+  if (state.speak) speak(t('kiosk_speak_on'));
+});
 let selfSearchTimer;
 $('self-search').addEventListener('input', () => {
   clearTimeout(selfSearchTimer);
@@ -3205,12 +3305,22 @@ $('self-search').addEventListener('input', () => {
     const rows = await api(`/residents?q=${encodeURIComponent(q)}`).catch(() => []);
     await ensureMenuAll();
     $('self-results').innerHTML = rows.map((r) =>
-      residentCard(r, `<button class="btn small primary" data-self-pick="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">This is me</button>`)).join('');
+      residentCard(r, `<button class="btn primary" data-self-pick="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}" data-reviewed="${r.dietary && r.dietary.reviewed_at ? '1' : '0'}">${esc(t('self_this_is_me'))}</button>`)).join('');
     document.querySelectorAll('[data-self-pick]').forEach((b) => b.addEventListener('click', async () => {
       state.selfResident = { id: b.dataset.selfPick, name: b.dataset.name };
       state.selfCart = [];
-      $('self-for').textContent = `Ordering for ${b.dataset.name}`;
+      state.selfKey = null;
+      // Phase 4 (RD-168): a resident whose dietary record is not
+      // reviewed gets the staff-help message in words AND voice —
+      // never a silent pass. (The server still records the
+      // not-reviewed caution on anything they send.)
+      state.selfReviewed = b.dataset.reviewed === '1';
+      const nr = $('self-not-reviewed');
+      if (nr) { nr.hidden = state.selfReviewed; nr.textContent = t('kiosk_not_reviewed'); }
+      $('self-for').textContent = `${t('kiosk_for')} ${b.dataset.name}`;
       $('self-builder').hidden = false;
+      speak(`${t('kiosk_for')} ${b.dataset.name}`);
+      if (!state.selfReviewed) speak(t('kiosk_not_reviewed'));
       await loadSelfMenu();
       renderSelfReview();
       checkSelfFeedback();
@@ -3223,6 +3333,7 @@ async function loadSelfMenu() {
   document.querySelectorAll('[data-self-item]').forEach((b) => b.addEventListener('click', () => {
     state.selfCart.push({ menu_item_id: b.dataset.selfItem, item_name: b.dataset.name, quantity: 1 });
     renderSelfReview();
+    speak(`${b.dataset.name} — ${t('kiosk_added')}`);
   }));
 }
 $('self-period').addEventListener('change', () => { if (state.selfResident) loadSelfMenu(); });
@@ -3249,42 +3360,396 @@ async function checkSelfFeedback() {
 }
 function renderSelfReview() {
   $('self-review').innerHTML = state.selfCart.length ? state.selfCart.map((c, i) =>
-    `<div class="seat-chip"><span>${esc(c.item_name)} ×${c.quantity}</span><button class="btn small" data-self-del="${i}">Remove</button></div>`).join('')
-    : '<p class="muted">Nothing added yet. Tap dishes to add them.</p>';
+    `<div class="seat-chip"><span>${esc(c.item_name)} ×${c.quantity}</span><button class="btn small" data-self-del="${i}">${esc(t('remove'))}</button></div>`).join('')
+    : `<p class="muted">${esc(t('self_nothing'))}</p>`;
   document.querySelectorAll('[data-self-del]').forEach((b) => b.addEventListener('click', () => { state.selfCart.splice(Number(b.dataset.selfDel), 1); renderSelfReview(); }));
 }
 $('self-send').addEventListener('click', async () => {
   const btn = $('self-send');
   $('self-error').textContent = ''; $('self-msg').textContent = '';
-  if (!state.selfCart.length) { $('self-error').textContent = 'Add at least one dish first.'; return; }
+  if (!state.selfCart.length) { $('self-error').textContent = t('self_add_first'); speak(t('self_add_first')); return; }
   setBusy(btn, true, 'Sending…');
   // Phase 3 (RD-166): the kiosk send carries an idempotency key
   // too, kept on the cart so a retry of THIS send reuses it.
   if (!state.selfKey) state.selfKey = newClientKey();
   const payload = { resident_id: state.selfResident.id, meal_period: $('self-period').value, mode: $('self-mode').value, items: state.selfCart.map((c) => ({ menu_item_id: c.menu_item_id, quantity: c.quantity })), client_key: state.selfKey };
   try {
-    await api('/self-orders', { method: 'POST', body: payload });
+    const sent = await api('/self-orders', { method: 'POST', body: payload });
     state.selfCart = [];
     state.selfKey = null;
     renderSelfReview();
-    $('self-msg').textContent = $('self-mode').value === 'in_room'
-      ? 'Thank you — your order is with the kitchen and will be brought to your room.'
-      : 'Thank you — your order is with the kitchen.';
+    // Phase 4 (RD-169): the outcome is spoken as well as shown —
+    // sent, and (when the server recorded cautions) the simple
+    // caution line too.
+    const sentMsg = $('self-mode').value === 'in_room' ? t('kiosk_sent_room') : t('kiosk_sent');
+    $('self-msg').textContent = sentMsg;
+    speak(sentMsg);
+    if (sent && Array.isArray(sent.cautions) && sent.cautions.length) {
+      $('self-msg').textContent = `${sentMsg} ${t('kiosk_caution')}`;
+      speak(t('kiosk_caution'));
+    }
     checkSelfFeedback();
   } catch (e) {
     if (isNetworkError(e)) {
       // Not sent — and the screen says so in resident-sized words.
       // The send waits in Pending sends with its key; the cart
       // stays exactly as the resident built it.
-      addPendingSend({ kind: 'self', client_key: payload.client_key, payload, label: `${state.selfResident.first_name} ${state.selfResident.last_name} · ${payload.meal_period}`, at: new Date().toISOString() });
+      addPendingSend({ kind: 'self', client_key: payload.client_key, payload, label: `${state.selfResident.name || ''} · ${payload.meal_period}`, at: new Date().toISOString() });
       $('self-error').textContent = `⏳ ${t('not_sent')}: ${t('not_sent_body')}`;
+      speak(t('not_sent'));
+    } else if (e.status === 422) {
+      // Phase 4 (RD-168): the hard stop, in plain words, shown and
+      // spoken. No override exists on this channel by design: a
+      // staff member helps the resident choose another dish.
+      $('self-error').textContent = t('kiosk_blocked');
+      speak(t('kiosk_blocked'));
     } else {
-      // No override exists on this channel by design: the resident is told
-      // in plain words and a staff member helps (server-side hard stop).
       $('self-error').textContent = e.message;
     }
   } finally { setBusy(btn, false); }
 });
+
+// ---------------- Phase 4: family view (RD-170..RD-173, RD-177) --
+// A family session is a different kind of session from a staff
+// session (different cookie, different account type). This view is
+// the family's whole world: their resident's menu, guest-meal
+// booking, preferences, reservations, events, and the birthday.
+// Nothing here can reach a staff route — the server answers a
+// family cookie with 401 everywhere else.
+function famStatus(status) {
+  const key = {
+    pending_review: 'fam_status_pending_review', pending: 'fam_status_pending',
+    approved: 'fam_status_approved', declined: 'fam_status_declined',
+    released: 'fam_status_released', cancelled: 'fam_status_cancelled', booked: 'fam_status_booked',
+  }[status];
+  return key ? t(key) : status;
+}
+function showFamily() {
+  $('boot-loading').hidden = true;
+  $('view-login').hidden = true;
+  for (const v of ['view-server', 'view-kitchen', 'view-manager', 'view-self', 'view-account']) { const el = $(v); if (el) el.hidden = true; }
+  $('view-switcher').hidden = true;
+  $('owner-guard').hidden = true;
+  document.body.classList.remove('kiosk-mode');
+  const view = $('view-family'); if (view) view.hidden = false;
+  $('signout').hidden = false;
+  $('account-btn').hidden = true;
+  $('demo-badge').hidden = true;
+  $('who').textContent = state.fam ? state.fam.full_name : '';
+  loadFamilyHome();
+}
+let famMenuItems = [];
+let famTables = [];
+async function loadFamilyHome() {
+  const me = await api('/family/me').catch(() => null);
+  if (!me) { showLogin(); return; }
+  state.fam = me;
+  const waiting = $('fam-waiting');
+  const main = $('fam-main');
+  if (!me.consent || !me.resident) {
+    if (waiting) waiting.hidden = false;
+    if (main) main.hidden = true;
+    return;
+  }
+  if (waiting) waiting.hidden = true;
+  if (main) main.hidden = false;
+  $('fam-resident-line').textContent = `${t('fam_for')} ${me.resident.name} · Apt ${me.resident.apartment_number}`;
+  for (const id of ['fam-bk-date', 'fam-res-date']) { const el = $(id); if (el && !el.value) el.value = new Date().toISOString().slice(0, 10); }
+  const [menu, home] = await Promise.all([
+    api('/family/menu').catch(() => null),
+    api('/family/home').catch(() => null),
+  ]);
+  if (menu) { famMenuItems = menu.items || []; renderFamMenu(); renderFamDishPickers(); }
+  if (home) { famTables = home.tables || []; renderFamDishPickers(); renderFamHome(home); }
+  loadFamBookings();
+  loadFamPreferences();
+}
+function renderFamMenu() {
+  const box = $('fam-menu');
+  if (!box) return;
+  box.innerHTML = ['breakfast', 'lunch', 'dinner'].map((p) => {
+    const rows = famMenuItems.filter((i) => i.meal_period === p);
+    if (!rows.length) return '';
+    return `<h3>${esc(p)}</h3>` + rows.map((i) => `<div class="fam-dish">${i.photo_data_url ? `<img class="mi-photo" src="${esc(i.photo_data_url)}" alt="" loading="lazy">` : miArt(i.category)}<div><strong>${esc(i.name)}</strong>${i.is_86d ? ` · ${esc(t('reason_sold_out'))}` : ''}<br><span class="muted">${esc(i.description || '')}${i.allergen_tags && i.allergen_tags.length ? ` · Contains: ${esc(i.allergen_tags.join(', '))}` : ''}</span></div></div>`).join('');
+  }).join('');
+}
+function famDishChecks(containerId, items) {
+  const box = $(containerId);
+  if (!box) return;
+  box.innerHTML = items.length ? items.map((i) => `<label class="fam-check"><input type="checkbox" value="${esc(i.id)}" ${i.is_86d ? 'disabled' : ''}> ${i.photo_data_url ? `<img class="mi-photo" src="${esc(i.photo_data_url)}" alt="" loading="lazy">` : ''}<span>${esc(i.name)}${i.is_86d ? ` · ${esc(t('reason_sold_out'))}` : ''}</span></label>`).join('')
+    : `<p class="muted">${esc(t('self_nothing'))}</p>`;
+}
+function renderFamDishPickers() {
+  const periodEl = $('fam-bk-period');
+  if (!periodEl) return;
+  const items = famMenuItems.filter((i) => i.meal_period === periodEl.value);
+  famDishChecks('fam-bk-resident-dishes', items);
+  famDishChecks('fam-bk-guest-dishes', items);
+  const sel = $('fam-pref-dish');
+  if (sel) {
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">—</option>' + famMenuItems.map((i) => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('');
+    if (cur) sel.value = cur;
+  }
+  for (const id of ['fam-bk-table', 'fam-res-table']) {
+    const s = $(id); if (!s) continue;
+    const cur = s.value;
+    s.innerHTML = (id === 'fam-bk-table' ? '<option value="">—</option>' : '') + famTables.map((tb) => `<option value="${esc(tb.id)}">${esc(tb.label)}</option>`).join('');
+    if (cur) s.value = cur;
+  }
+}
+function renderFamHome(home) {
+  const r = home.resident || {};
+  const bBox = $('fam-birthday');
+  if (bBox) {
+    if (r.birthday_today) bBox.innerHTML = `<p class="fam-note">🎂 ${esc(t('fam_birthday'))} — ${esc(t('fam_today'))}!</p>`;
+    else if (r.next_birthday) bBox.innerHTML = `<p class="muted">🎂 ${esc(t('fam_birthday'))}: ${esc(r.next_birthday.date)} (${esc(t('fam_in_days').replace('{n}', r.next_birthday.days_until))})</p>`;
+    else bBox.innerHTML = '';
+  }
+  const eBox = $('fam-events');
+  if (eBox) {
+    eBox.innerHTML = (home.events && home.events.length) ? home.events.map((e) => `<div class="result-row"><div><strong>${esc(e.title)}</strong><br><span class="muted">${esc(e.date)}${e.meal_period ? ` · ${esc(e.meal_period)}` : ` · ${esc(t('fam_all_day'))}`}${e.venue ? ` · ${esc(e.venue)}` : ''}${e.note ? `<br>${esc(e.note)}` : ''}</span></div></div>`).join('')
+      : `<p class="muted">${esc(t('fam_none_events'))}</p>`;
+  }
+  const rBox = $('fam-res-list');
+  if (rBox) {
+    rBox.innerHTML = (home.reservations && home.reservations.length) ? home.reservations.map((x) => `<div class="result-row"><div><strong>${esc(x.table_label || '')}</strong> · ${esc(x.service_date)} · ${esc(x.meal_period)}<br><span class="muted">${x.party_size} · ${esc(famStatus(x.status))}${x.guest_name ? ` · ${esc(x.guest_name)}` : ''}</span></div>${x.booked_by === 'family' ? `<button class="btn small" data-fam-res-cancel="${esc(x.id)}">${esc(t('cancel'))}</button>` : ''}</div>`).join('')
+      : `<p class="muted">${esc(t('fam_none_res'))}</p>`;
+    rBox.querySelectorAll('[data-fam-res-cancel]').forEach((b) => b.addEventListener('click', async () => {
+      try { await api(`/family/reservations/${b.dataset.famResCancel}/cancel`, { method: 'POST' }); loadFamilyHome(); }
+      catch (e) { toast(e.message, 'error'); }
+    }));
+  }
+}
+async function loadFamBookings() {
+  const box = $('fam-bookings');
+  if (!box) return;
+  const rows = await api('/family/guest-meals').catch(() => []);
+  box.innerHTML = rows.length ? rows.map((g) => `<div class="result-row"><div><strong>${esc(g.service_date)} · ${esc(g.meal_period)}</strong> — ${esc(famStatus(g.status))}<br><span class="muted">${g.resident_items.map((i) => `${esc(i.item_name)} ×${i.quantity}`).join(', ') || '—'}${g.guest_items.length ? `<br>${esc(t('guests_word'))}: ${g.guest_items.map((i) => `${esc(i.item_name)} ×${i.quantity}`).join(', ')}` : ''}${g.review_note ? `<br>${esc(g.review_note)}` : ''}</span></div>${['pending_review', 'approved'].includes(g.status) ? `<button class="btn small" data-fam-gm-cancel="${esc(g.id)}">${esc(t('cancel'))}</button>` : ''}</div>`).join('')
+    : `<p class="muted">${esc(t('fam_none_bookings'))}</p>`;
+  box.querySelectorAll('[data-fam-gm-cancel]').forEach((b) => b.addEventListener('click', async () => {
+    try { await api(`/family/guest-meals/${b.dataset.famGmCancel}/cancel`, { method: 'POST' }); loadFamBookings(); }
+    catch (e) { toast(e.message, 'error'); }
+  }));
+}
+async function loadFamPreferences() {
+  const box = $('fam-prefs');
+  if (!box) return;
+  const rows = await api('/family/preferences').catch(() => []);
+  box.innerHTML = rows.length ? rows.map((p) => `<div class="result-row"><div><strong>${esc(t(p.kind === 'like' ? 'fam_like' : p.kind === 'dislike' ? 'fam_dislike' : 'fam_note_kind'))}</strong> — ${esc(famStatus(p.status))}<br><span class="muted">${esc(p.text)}${p.item_name ? ` · ${esc(p.item_name)}` : ''}${p.review_note ? `<br>${esc(p.review_note)}` : ''}</span></div></div>`).join('')
+    : `<p class="muted">${esc(t('fam_none_prefs'))}</p>`;
+}
+$('fam-login-btn').addEventListener('click', async () => {
+  const btn = $('fam-login-btn');
+  $('fam-login-error').textContent = '';
+  setBusy(btn, true, '…');
+  try {
+    await api('/family/login', { method: 'POST', body: { email: $('fam-email').value.trim(), password: $('fam-pass').value } });
+    const me = await api('/family/me');
+    state.fam = me;
+    showFamily();
+  } catch (e) { $('fam-login-error').textContent = e.message; }
+  finally { setBusy(btn, false); }
+});
+$('fam-accept-btn').addEventListener('click', async () => {
+  const btn = $('fam-accept-btn');
+  $('fam-accept-error').textContent = ''; $('fam-accept-msg').textContent = '';
+  let token = $('fam-invite-code').value.trim();
+  const m = token.match(/invite=([A-Za-z0-9_-]+)/);
+  if (m) token = m[1];
+  setBusy(btn, true, '…');
+  try {
+    await api('/family/invite/accept', { method: 'POST', body: { token, password: $('fam-new-pass').value } });
+    $('fam-accept-msg').textContent = t('fam_created');
+    $('fam-invite-code').value = ''; $('fam-new-pass').value = '';
+  } catch (e) { $('fam-accept-error').textContent = e.message; }
+  finally { setBusy(btn, false); }
+});
+$('fam-bk-period').addEventListener('change', renderFamDishPickers);
+$('fam-bk-btn').addEventListener('click', async () => {
+  const checked = (id) => [...document.querySelectorAll(`#${id} input[type="checkbox"]:checked`)].map((c) => ({ menu_item_id: c.value, quantity: 1 }));
+  $('fam-bk-msg').textContent = '';
+  try {
+    await api('/family/guest-meals', { method: 'POST', body: {
+      service_date: $('fam-bk-date').value, meal_period: $('fam-bk-period').value,
+      table_id: $('fam-bk-table').value || null,
+      guest_name: $('fam-bk-guest-name').value, guest_count: Number($('fam-bk-guest-count').value) || 1,
+      resident_items: checked('fam-bk-resident-dishes'), guest_items: checked('fam-bk-guest-dishes'),
+    } });
+    $('fam-bk-msg').textContent = t('fam_booked');
+    loadFamBookings();
+  } catch (e) { $('fam-bk-msg').textContent = e.message; }
+});
+$('fam-pref-btn').addEventListener('click', async () => {
+  $('fam-pref-msg').textContent = '';
+  try {
+    await api('/family/preferences', { method: 'POST', body: {
+      kind: $('fam-pref-kind').value, text: $('fam-pref-text').value,
+      menu_item_id: $('fam-pref-dish').value || null,
+    } });
+    $('fam-pref-msg').textContent = t('fam_pref_sent');
+    $('fam-pref-text').value = '';
+    loadFamPreferences();
+  } catch (e) { $('fam-pref-msg').textContent = e.message; }
+});
+$('fam-res-btn').addEventListener('click', async () => {
+  $('fam-res-msg').textContent = '';
+  try {
+    await api('/family/reservations', { method: 'POST', body: {
+      table_id: $('fam-res-table').value, service_date: $('fam-res-date').value,
+      meal_period: $('fam-res-period').value, party_size: Number($('fam-res-size').value) || 2,
+      guest_name: $('fam-res-guest').value,
+    } });
+    $('fam-res-msg').textContent = t('fam_res_booked');
+    loadFamilyHome();
+  } catch (e) { $('fam-res-msg').textContent = e.status === 409 ? t('fam_res_conflict') : e.message; }
+});
+
+// ---------------- Phase 4: manager Family & events tab (RD-177) --
+async function loadManagerFamily() {
+  const box = $('mtab-family');
+  if (!box) return;
+  const [residents, tables, invites, accounts, prefs, gms, bdays, events] = await Promise.all([
+    api('/residents').catch(() => []),
+    api('/tables').catch(() => []),
+    api('/family-admin/invites').catch(() => []),
+    api('/family-admin/accounts').catch(() => []),
+    api('/family-admin/preferences').catch(() => []),
+    api('/family-admin/guest-meals').catch(() => []),
+    api('/residents/birthdays/upcoming').catch(() => ({ birthdays: [] })),
+    api('/events?days=60').catch(() => []),
+  ]);
+  const resOptions = (sel) => residents.map((r) => `<option value="${esc(r.id)}" ${sel === r.id ? 'selected' : ''}>${esc(r.first_name)} ${esc(r.last_name)} · Apt ${esc(r.apartment_number)}</option>`).join('');
+  const tableOptions = tables.map((tb) => `<option value="${esc(tb.id)}">${esc(tb.label)}</option>`).join('');
+  const dishLine = (items) => items.map((i) => `${esc(i.item_name)} ×${i.quantity}`).join(', ') || '—';
+  box.innerHTML = `<h2>${esc(t('mf_title'))}</h2>
+  <h3>${esc(t('mf_invites'))}</h3>
+  <p class="muted">${esc(t('mf_invite_note'))}</p>
+  <div class="row"><label>${esc(t('tab_residents'))} <select id="mf-inv-resident">${resOptions()}</select></label><label>${esc(t('mf_family_name'))} <input id="mf-inv-name"></label><label>${esc(t('fam_email'))} <input id="mf-inv-email" type="email"></label></div>
+  <button class="btn primary" id="mf-inv-btn">${esc(t('mf_create_invite'))}</button>
+  <div id="mf-inv-result"></div>
+  <div>${invites.map((v) => `<div class="result-row"><div><strong>${esc(v.family_name)}</strong> · ${esc(v.email)}<br><span class="muted">${esc(t('mf_invited_for'))}: ${esc(v.resident_name || '')} · ${esc(v.status)} · → ${esc(fmtDateTime(v.expires_at))}</span></div>${v.status === 'pending' ? `<button class="btn small" data-mf-inv-revoke="${esc(v.id)}">${esc(t('mf_revoke_invite'))}</button>` : ''}</div>`).join('') || `<p class="muted">—</p>`}</div>
+  <h3>${esc(t('mf_accounts'))}</h3>
+  <p class="muted">${esc(t('mf_consent_note'))}</p>
+  <div>${accounts.map((a) => `<div class="result-row"><div><strong>${esc(a.full_name)}</strong> · ${esc(a.email)}${a.active ? '' : ' · 🚫'}<br><span class="muted">${a.invited_for ? `${esc(t('mf_invited_for'))}: ${esc(a.invited_for.name)} · ` : ''}${a.consent ? `✓ ${esc(a.consent.resident_name || '')} · ${esc(fmtDateTime(a.consent.granted_at))}` : esc(t('mf_no_consent'))}</span></div><span>${a.consent ? `<button class="btn small" data-mf-consent-revoke="${esc(a.consent.id)}">${esc(t('mf_revoke'))}</button>` : `<button class="btn small primary" data-mf-consent-grant="${esc(a.id)}" data-mf-invited-for="${a.invited_for ? esc(a.invited_for.resident_id) : ''}">${esc(t('mf_grant'))}</button>`} ${a.active ? `<button class="btn small" data-mf-deactivate="${esc(a.id)}">${esc(t('mf_deactivate'))}</button>` : ''}</span></div>`).join('') || `<p class="muted">—</p>`}</div>
+  <h3>${esc(t('mf_pref_queue'))}</h3>
+  <div>${prefs.map((p) => `<div class="result-row"><div><strong>${esc(p.resident_name || '')}</strong> · ${esc(p.family_name || '')} · ${esc(p.kind)}${p.item_name ? ` · ${esc(p.item_name)}` : ''} — ${esc(famStatus(p.status))}<br><span class="muted">${esc(p.text)}${p.review_note ? `<br>${esc(p.review_note)}` : ''}</span></div>${p.status === 'pending' ? `<span><button class="btn small primary" data-mf-pref-ok="${esc(p.id)}">${esc(t('mf_approve'))}</button> <button class="btn small" data-mf-pref-no="${esc(p.id)}">${esc(t('mf_decline'))}</button></span>` : ''}</div>`).join('') || `<p class="muted">—</p>`}</div>
+  <h3>${esc(t('mf_gm_queue'))}</h3>
+  <div>${gms.map((g) => `<div class="result-row"><div><strong>${esc(g.resident_name || '')}</strong> · ${esc(g.service_date)} · ${esc(g.meal_period)} — ${esc(famStatus(g.status))}<br><span class="muted">${esc(t('fam_resident_dishes'))}: ${dishLine(g.resident_items)}<br>${esc(t('fam_guest_dishes'))} (${esc(g.guest_name || 'Guest')} ×${g.guest_count || 1}): ${dishLine(g.guest_items)}${g.review_note ? `<br>${esc(g.review_note)}` : ''}</span></div>${g.status === 'pending_review' ? `<span><button class="btn small primary" data-mf-gm-ok="${esc(g.id)}">${esc(t('mf_approve'))}</button> <button class="btn small" data-mf-gm-no="${esc(g.id)}">${esc(t('mf_decline'))}</button></span>` : g.status === 'approved' ? `<button class="btn small primary" data-mf-gm-release="${esc(g.id)}">${esc(t('mf_release'))}</button>` : ''}</div>`).join('') || `<p class="muted">—</p>`}</div>
+  <h3>${esc(t('mf_reservations'))}</h3>
+  <div class="row"><label>${esc(t('fam_date'))} <input id="mf-res-date" type="date"></label><label>${esc(t('tab_residents'))} <select id="mf-res-resident">${resOptions()}</select></label><label>${esc(t('fam_table'))} <select id="mf-res-table">${tableOptions}</select></label><label>${esc(t('meal'))} <select id="mf-res-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select></label><label>${esc(t('fam_party_size'))} <input id="mf-res-size" type="number" min="1" max="50" value="2"></label></div>
+  <button class="btn primary" id="mf-res-btn">${esc(t('fam_res_btn'))}</button> <span id="mf-res-msg" class="muted"></span>
+  <div id="mf-res-list"><p class="muted">…</p></div>
+  <h3>${esc(t('mf_events'))}</h3>
+  <div class="row"><label>${esc(t('mf_event_title'))} <input id="mf-ev-title"></label><label>${esc(t('fam_date'))} <input id="mf-ev-date" type="date"></label><label>${esc(t('meal'))} <select id="mf-ev-period"><option value="">${esc(t('fam_all_day'))}</option><option>breakfast</option><option>lunch</option><option>dinner</option></select></label><label>${esc(t('venue_label'))} <input id="mf-ev-venue"></label><label>${esc(t('notes_label'))} <input id="mf-ev-note"></label></div>
+  <button class="btn primary" id="mf-ev-btn">${esc(t('mf_add_event'))}</button> <span id="mf-ev-msg" class="muted"></span>
+  <div>${events.map((e) => `<div class="result-row"><div><strong>${esc(e.title)}</strong><br><span class="muted">${esc(e.date)}${e.meal_period ? ` · ${esc(e.meal_period)}` : ` · ${esc(t('fam_all_day'))}`}${e.venue ? ` · ${esc(e.venue)}` : ''}${e.note ? `<br>${esc(e.note)}` : ''}</span></div><button class="btn small" data-mf-ev-del="${esc(e.id)}">${esc(t('remove'))}</button></div>`).join('') || `<p class="muted">—</p>`}</div>
+  <h3>${esc(t('mf_birthdays'))}</h3>
+  <div>${(bdays.birthdays || []).map((b) => `<div class="result-row"><div><strong>${esc(b.name)}</strong> · Apt ${esc(b.apartment_number || '')}<br><span class="muted">🎂 ${esc(b.date)} · ${b.days_until === 0 ? esc(t('fam_today')) : esc(t('fam_in_days').replace('{n}', b.days_until))}${b.turning_age ? ` · ${esc(t('mf_turning'))} ${b.turning_age}` : ''}</span></div></div>`).join('') || `<p class="muted">—</p>`}</div>`;
+  const reload = () => loadManagerFamily();
+  const mfDate = $('mf-res-date'); if (mfDate && !mfDate.value) mfDate.value = new Date().toISOString().slice(0, 10);
+  const mfEvDate = $('mf-ev-date'); if (mfEvDate && !mfEvDate.value) mfEvDate.value = new Date().toISOString().slice(0, 10);
+  const loadResList = async () => {
+    const d = $('mf-res-date').value;
+    const data = await api(`/reservations${d ? `?date=${encodeURIComponent(d)}` : ''}`).catch(() => ({ reservations: [] }));
+    $('mf-res-list').innerHTML = (data.reservations || []).map((x) => `<div class="result-row"><div><strong>${esc(x.table_label || '')}</strong> · ${esc(x.meal_period)} · ${esc(x.resident_name || '')}<br><span class="muted">${x.party_size} · ${esc(famStatus(x.status))}${x.guest_name ? ` · ${esc(x.guest_name)}` : ''} · ${esc(x.booked_by)}</span></div>${x.status === 'booked' ? `<button class="btn small" data-mf-res-cancel="${esc(x.id)}">${esc(t('cancel'))}</button>` : ''}</div>`).join('') || `<p class="muted">${esc(t('res_none'))}</p>`;
+    $('mf-res-list').querySelectorAll('[data-mf-res-cancel]').forEach((b) => b.addEventListener('click', async () => {
+      try { await api(`/reservations/${b.dataset.mfResCancel}/cancel`, { method: 'POST' }); loadResList(); }
+      catch (e) { toast(e.message, 'error'); }
+    }));
+  };
+  loadResList();
+  $('mf-res-date').addEventListener('change', loadResList);
+  $('mf-inv-btn').addEventListener('click', async () => {
+    try {
+      const inv = await api('/family-admin/invites', { method: 'POST', body: { resident_id: $('mf-inv-resident').value, family_name: $('mf-inv-name').value, email: $('mf-inv-email').value } });
+      $('mf-inv-result').innerHTML = `<div class="warn-box"><strong>${esc(t('mf_invite_created'))}</strong><br><span class="secret-inline">${esc(`${location.origin}${inv.invite_path}`)}</span><br><span class="muted">${esc(t('fam_invite_code'))}: <span class="secret-inline">${esc(inv.invite_token)}</span></span></div>`;
+    } catch (e) { toast(e.message, 'error'); }
+  });
+  box.querySelectorAll('[data-mf-inv-revoke]').forEach((b) => b.addEventListener('click', async () => {
+    try { await api(`/family-admin/invites/${b.dataset.mfInvRevoke}/revoke`, { method: 'POST' }); reload(); }
+    catch (e) { toast(e.message, 'error'); }
+  }));
+  box.querySelectorAll('[data-mf-consent-grant]').forEach((b) => b.addEventListener('click', async () => {
+    const res = await openDialog({
+      title: t('mf_grant'),
+      bodyHtml: `<p class="muted">${esc(t('mf_consent_note'))}</p>
+        <label>${esc(t('tab_residents'))} <select id="mf-cg-resident">${resOptions(b.dataset.mfInvitedFor || '')}</select></label>
+        <label>${esc(t('mf_scope'))} <input id="mf-cg-scope" value="menus, guest meals, preferences, reservations"></label>
+        <label>${esc(t('mf_notes'))} <textarea id="mf-cg-notes" rows="2" placeholder="e.g., signed consent form on file"></textarea></label>`,
+      actions: [{ id: 'grant', label: t('mf_grant'), cls: 'primary' }, { id: 'cancel', label: t('cancel'), cls: '' }],
+      onAction: async (id, card) => {
+        if (id !== 'grant') return;
+        try {
+          await api('/family-admin/consents', { method: 'POST', body: { family_account_id: b.dataset.mfConsentGrant, resident_id: card.querySelector('#mf-cg-resident').value, scope: card.querySelector('#mf-cg-scope').value, notes: card.querySelector('#mf-cg-notes').value } });
+        } catch (e) { toast(e.message, 'error'); return false; }
+      },
+    });
+    if (res === 'grant') reload();
+  }));
+  box.querySelectorAll('[data-mf-consent-revoke]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await dlgConfirm(t('mf_revoke'), { title: t('mf_accounts'), danger: true, confirmLabel: t('mf_revoke') }))) return;
+    try { await api(`/family-admin/consents/${b.dataset.mfConsentRevoke}/revoke`, { method: 'POST' }); reload(); }
+    catch (e) { toast(e.message, 'error'); }
+  }));
+  box.querySelectorAll('[data-mf-deactivate]').forEach((b) => b.addEventListener('click', async () => {
+    try { await api(`/family-admin/accounts/${b.dataset.mfDeactivate}/deactivate`, { method: 'POST' }); reload(); }
+    catch (e) { toast(e.message, 'error'); }
+  }));
+  const reviewPref = async (id, decision) => {
+    const note = await dlgPrompt({ title: decision === 'approved' ? t('mf_approve') : t('mf_decline'), label: t('mf_review_note') });
+    if (note === null) return;
+    try { await api(`/family-admin/preferences/${id}/review`, { method: 'POST', body: { decision, note } }); reload(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  box.querySelectorAll('[data-mf-pref-ok]').forEach((b) => b.addEventListener('click', () => reviewPref(b.dataset.mfPrefOk, 'approved')));
+  box.querySelectorAll('[data-mf-pref-no]').forEach((b) => b.addEventListener('click', () => reviewPref(b.dataset.mfPrefNo, 'declined')));
+  const reviewGm = async (id, decision) => {
+    const note = await dlgPrompt({ title: decision === 'approved' ? t('mf_approve') : t('mf_decline'), label: t('mf_review_note') });
+    if (note === null) return;
+    try { await api(`/family-admin/guest-meals/${id}/review`, { method: 'POST', body: { decision, note } }); reload(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  box.querySelectorAll('[data-mf-gm-ok]').forEach((b) => b.addEventListener('click', () => reviewGm(b.dataset.mfGmOk, 'approved')));
+  box.querySelectorAll('[data-mf-gm-no]').forEach((b) => b.addEventListener('click', () => reviewGm(b.dataset.mfGmNo, 'declined')));
+  box.querySelectorAll('[data-mf-gm-release]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      await api(`/family-admin/guest-meals/${b.dataset.mfGmRelease}/release`, { method: 'POST', body: {} });
+      toast(t('order_sent'));
+      reload();
+    } catch (e) {
+      if (e.status === 422) {
+        // The diet changed since booking: the releasing manager may
+        // override with a reason (kept in the permanent log), like
+        // every other release path — or leave the block standing.
+        const reason = await dlgPrompt({ title: t('blocked_heading'), label: t('override_reason_label') });
+        if (!reason) return;
+        try {
+          await api(`/family-admin/guest-meals/${b.dataset.mfGmRelease}/release`, { method: 'POST', body: { override: { reason } } });
+          toast(t('override_sent'));
+          reload();
+        } catch (e2) { toast(e2.message, 'error'); }
+      } else toast(e.message, 'error');
+    }
+  }));
+  $('mf-res-btn').addEventListener('click', async () => {
+    try {
+      await api('/reservations', { method: 'POST', body: { resident_id: $('mf-res-resident').value, table_id: $('mf-res-table').value, service_date: $('mf-res-date').value, meal_period: $('mf-res-period').value, party_size: Number($('mf-res-size').value) || 2 } });
+      $('mf-res-msg').textContent = t('fam_res_booked');
+      loadResList();
+    } catch (e) { $('mf-res-msg').textContent = e.status === 409 ? t('fam_res_conflict') : e.message; }
+  });
+  $('mf-ev-btn').addEventListener('click', async () => {
+    try {
+      await api('/events', { method: 'POST', body: { title: $('mf-ev-title').value, event_date: $('mf-ev-date').value, meal_period: $('mf-ev-period').value || null, venue: $('mf-ev-venue').value, note: $('mf-ev-note').value } });
+      reload();
+    } catch (e) { $('mf-ev-msg').textContent = e.message; }
+  });
+  box.querySelectorAll('[data-mf-ev-del]').forEach((b) => b.addEventListener('click', async () => {
+    try { await api(`/events/${b.dataset.mfEvDel}`, { method: 'DELETE' }); reload(); }
+    catch (e) { toast(e.message, 'error'); }
+  }));
+}
 
 // Wave 12 hotfix: these three run last, after every handler —
 // sign-in, setup, and password reset included — has attached above.

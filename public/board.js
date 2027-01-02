@@ -73,6 +73,15 @@ async function loadBoard() {
           ${i.is_86d ? '<span class="b-tags">Sold out today</span>' : (i.allergen_tags && i.allergen_tags.length ? `<span class="b-tags">Contains: ${esc(i.allergen_tags.join(', '))}</span>` : '')}
         </div>`).join('')}
       </section>`).join('') : '<p style="font-size:1.5rem">No menu is published for today yet.</p>';
+    // Phase 4 (RD-176): today's facility events, when there are
+    // any. Event rows carry no resident data — the board's privacy
+    // rule is unchanged.
+    const evBox = document.getElementById('board-events');
+    if (evBox) {
+      const events = Array.isArray(data.events) ? data.events : [];
+      evBox.hidden = events.length === 0;
+      evBox.innerHTML = events.map((e) => `<div class="board-event"><strong>🎉 ${esc(e.title)}</strong>${e.meal_period ? ` · ${esc(e.meal_period)}` : ''}${e.venue ? ` · ${esc(e.venue)}` : ''}${e.note ? `<span> — ${esc(e.note)}</span>` : ''}</div>`).join('');
+    }
     document.getElementById('board-foot').textContent =
       `Updated ${new Date(data.generated_at).toLocaleTimeString()}. Allergen tags are shown as entered by the dining team. Ask any staff member about a dish — they are glad to help.`;
   } catch {

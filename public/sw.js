@@ -5,7 +5,10 @@
 // manager, and view switcher ship in the same shell files;
 // Phase 2: shell v18 — the safety engine UI; Phase 3: shell v19 —
 // the floor plan, live polling, kitchen undo/sound/all-day, dish
-// photos, offline drafts, and the PWA icons join the shell).
+// photos, offline drafts, and the PWA icons join the shell;
+// Phase 4: shell v20 — the kiosk mode + read-aloud, the family
+// view and sign-in, the manager Family & events tab, and the
+// board's events strip ship in the same shell files).
 // The shell cache exists only so screens open fast when the network is
 // slow or gone. Orders are NEVER cached or faked offline — a send only
 // counts when the server confirms it (see plan §7, Limit 5).
@@ -22,7 +25,7 @@
 // dead-page incident is retired (the incident is closed and its root
 // cause is pinned by the Wave 14 shared-scope tests); this worker's
 // self-healing behavior is unchanged.
-const CACHE = 'residine-shell-v19';
+const CACHE = 'residine-shell-v20';
 const SHELL = ['/', '/styles.css', '/app.js', '/viewkit.js', '/manifest.json', '/board.html', '/board.js', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png'];
 
 self.addEventListener('install', (e) => {

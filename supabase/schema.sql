@@ -657,3 +657,176 @@ alter table facility_settings add column if not exists kitchen_late_minutes int 
 -- The Phase 3 columns live on tables already granted to
 -- service_role above; column-level grants are not needed for
 -- table-level grants, and the new index needs no grant.
+
+-- =====================================================================
+-- Phase 4 (January 2027) — Residents and Families. ADDITIVE ONLY.
+-- New columns with defaults and new tables; no drops, no renames,
+-- no data changes. Safe to run on the live project: existing rows
+-- are untouched (birth_month / birth_day stay NULL until a manager
+-- records a month/day-only birthday; the full birth_date already on
+-- file keeps working exactly as before).
+-- PARENT: run this block in the Supabase SQL Editor before deploying
+-- the Phase 4 code.
+-- =====================================================================
+
+-- RD-175: month/day-only birthdays (the celebration day without a
+-- birth year). The existing birth_date remains authoritative when
+-- both are present.
+alter table residents add column if not exists birth_month int;
+alter table residents add column if not exists birth_day int;
+
+-- RD-170: family accounts — a SEPARATE account type from staff,
+-- with the same credential standards (scrypt password hashes,
+-- SHA-256-hashed session tokens, facility lockout policy). A family
+-- session lives in family_sessions and can never resolve as a staff
+-- session: the two cookie names and the two session tables are
+-- distinct by construction.
+create table if not exists family_accounts (
+  id uuid primary key default gen_random_uuid(),
+  email text not null,
+  full_name text not null,
+  password_hash text not null,
+  active boolean not null default true,
+  failed_attempts int not null default 0,
+  locked_until timestamptz,
+  invite_id uuid,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists family_accounts_email_uidx on family_accounts (lower(email));
+
+create table if not exists family_sessions (
+  id uuid primary key default gen_random_uuid(),
+  family_account_id uuid not null references family_accounts(id),
+  token_hash text not null,
+  expires_at timestamptz not null,
+  revoked_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists family_sessions_token_idx on family_sessions(token_hash);
+
+-- RD-170: invitations. The token itself is never stored — only its
+-- SHA-256 hash, exactly like a session token. Single-use, expiring,
+-- revocable. SMTP is not configured, so the manager shares the
+-- invite link/code in person; no email is sent by the app.
+create table if not exists family_invites (
+  id uuid primary key default gen_random_uuid(),
+  resident_id uuid not null references residents(id),
+  family_name text not null,
+  email text not null,
+  token_hash text not null,
+  expires_at timestamptz not null,
+  used_at timestamptz,
+  used_family_account_id uuid references family_accounts(id),
+  revoked_at timestamptz,
+  created_by uuid not null references staff_accounts(id),
+  created_at timestamptz not null default now()
+);
+create index if not exists family_invites_token_idx on family_invites(token_hash);
+
+-- RD-171: resident consent. A family account can see NOTHING until
+-- an active consent row links it to exactly one resident. Consent
+-- is recorded by the manager on the resident's behalf per facility
+-- practice (the notes field says what was agreed and how);
+-- revocation takes effect on the very next request.
+create table if not exists family_consents (
+  id uuid primary key default gen_random_uuid(),
+  family_account_id uuid not null references family_accounts(id),
+  resident_id uuid not null references residents(id),
+  scope text not null default 'menus, guest meals, preferences, reservations',
+  notes text not null default '',
+  granted_by uuid not null references staff_accounts(id),
+  revoked_at timestamptz,
+  revoked_by uuid references staff_accounts(id),
+  created_at timestamptz not null default now()
+);
+create index if not exists family_consents_account_idx on family_consents(family_account_id);
+
+-- RD-173: family preferences, reviewed by staff. Approval appends
+-- the text to the resident's preference_notes (and an approved
+-- dish "like" becomes a favorite). Preferences can NEVER write to
+-- resident_dietary — no route does, by design.
+create table if not exists family_preferences (
+  id uuid primary key default gen_random_uuid(),
+  family_account_id uuid not null references family_accounts(id),
+  resident_id uuid not null references residents(id),
+  kind text not null default 'note' check (kind in ('like','dislike','note')),
+  text text not null,
+  menu_item_id uuid references menu_items(id),
+  status text not null default 'pending' check (status in ('pending','approved','declined')),
+  reviewed_by uuid references staff_accounts(id),
+  review_note text not null default '',
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists family_preferences_status_idx on family_preferences(status);
+
+-- RD-172: family guest-meal bookings. The resident's dishes are
+-- safety-evaluated at booking by the same evaluator staff
+-- pre-orders use; the guests' dishes ride as labeled guest items.
+-- Staff approval + release turns the booking into a real order
+-- through the standard order machinery (re-checked at release).
+create table if not exists family_guest_meals (
+  id uuid primary key default gen_random_uuid(),
+  family_account_id uuid not null references family_accounts(id),
+  resident_id uuid not null references residents(id),
+  service_date date not null,
+  meal_period text not null check (meal_period in ('breakfast','lunch','dinner')),
+  table_id uuid references dining_tables(id),
+  guest_name text not null default '',
+  guest_count int not null default 1,
+  resident_items jsonb not null default '[]'::jsonb,
+  guest_items jsonb not null default '[]'::jsonb,
+  cautions jsonb not null default '[]'::jsonb,
+  status text not null default 'pending_review'
+    check (status in ('pending_review','approved','declined','released','cancelled')),
+  reviewed_by uuid references staff_accounts(id),
+  review_note text not null default '',
+  reviewed_at timestamptz,
+  released_order_id uuid references orders(id),
+  created_at timestamptz not null default now()
+);
+create index if not exists family_guest_meals_status_idx on family_guest_meals(status);
+
+-- RD-174: table reservations. One booked reservation per table +
+-- date + meal period — the conflict rule is enforced in the API
+-- (a partial unique index cannot express it across cancellations,
+-- so the server checks before insert, like the rest of the app).
+create table if not exists reservations (
+  id uuid primary key default gen_random_uuid(),
+  resident_id uuid not null references residents(id),
+  table_id uuid not null references dining_tables(id),
+  service_date date not null,
+  meal_period text not null check (meal_period in ('breakfast','lunch','dinner')),
+  party_size int not null default 2,
+  guest_count int not null default 0,
+  guest_name text not null default '',
+  note text not null default '',
+  booked_by_staff_id uuid references staff_accounts(id),
+  booked_by_family_id uuid references family_accounts(id),
+  status text not null default 'booked' check (status in ('booked','cancelled')),
+  created_at timestamptz not null default now()
+);
+create index if not exists reservations_date_idx on reservations(service_date);
+
+-- RD-176: facility special events (manager CRUD). Event rows carry
+-- NO resident data, so they may ride the public menu-board payload.
+create table if not exists facility_events (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  event_date date not null,
+  meal_period text check (meal_period in ('breakfast','lunch','dinner')),
+  note text not null default '',
+  venue text not null default '',
+  created_by uuid not null references staff_accounts(id),
+  created_at timestamptz not null default now()
+);
+create index if not exists facility_events_date_idx on facility_events(event_date);
+
+grant all privileges on family_accounts to service_role;
+grant all privileges on family_sessions to service_role;
+grant all privileges on family_invites to service_role;
+grant all privileges on family_consents to service_role;
+grant all privileges on family_preferences to service_role;
+grant all privileges on family_guest_meals to service_role;
+grant all privileges on reservations to service_role;
+grant all privileges on facility_events to service_role;

@@ -1861,7 +1861,9 @@ describe('Wave 13 self-healing worker + Wave 16 beacon retirement (source-level)
     // Phase 2: the shell bumped v17 → v18 with the Phase 2 client.
     // Phase 3 (deliberate edit): the shell bumped v18 → v19 with the
     // Phase 3 client (floor plan, live polling, offline drafts).
-    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v19';"), 'the cache name is residine-shell-v19');
+    // Phase 4 (deliberate edit): the shell bumped v19 → v20 with the
+    // Phase 4 client (kiosk mode, family view, manager Family tab).
+    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v20';"), 'the cache name is residine-shell-v20');
     const installAt = swSrc.indexOf("addEventListener('install'");
     const deleteAllAt = swSrc.indexOf('keys.map((k) => caches.delete(k))', installAt);
     const precacheAt = swSrc.indexOf('c.addAll(SHELL)', installAt);
@@ -3099,7 +3101,7 @@ describe('Phase 2 — client sources', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const pub = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
-  test('Phase 2 surfaces exist and the shell is v19', () => {
+  test('Phase 2 surfaces exist and the shell is v20', () => {
     const appSrc = pub('app.js');
     const viewSrc = pub('viewkit.js');
     const indexSrc = pub('index.html');
@@ -3114,7 +3116,8 @@ describe('Phase 2 — client sources', () => {
     assert.ok(appSrc.includes('data-resolve-alert'), 'the diet-change resolve action exists (RD-153)');
     assert.ok(appSrc.includes('df-iddsi-food'), 'the dietary form carries the IDDSI fields (RD-149)');
     // Phase 3 (deliberate edit): the shell bumped v18 → v19.
-    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v19';"), 'the shell bumped to v19');
+    // Phase 4 (deliberate edit): the shell bumped v19 → v20.
+    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v20';"), 'the shell bumped to v20');
     assert.ok(!/prompt\(|alert\(|confirm\(/.test(appSrc.replace(/dlgPrompt|dlgConfirm/g, '')), 'still no browser dialogs');
   });
   test('i18n parity holds with the Phase 2 keys', () => {
@@ -3447,5 +3450,341 @@ describe('Phase 3 — client sources (RD-157..RD-166)', () => {
       assert.ok(I18N.en[key], `en has ${key}`);
       assert.ok(I18N.es[key] && I18N.es[key] !== I18N.en[key], `es has a real translation for ${key}`);
     }
+  });
+});
+
+// ============================================================
+// Phase 4 — Residents & Families (RD-168..RD-178)
+// ============================================================
+function makeApp4() { return createApp(createMemoryStore(buildSeed())); }
+async function call4(a, method, path, { cookie, body } = {}) {
+  return a.handle({ method, url: `http://x/api${path}`, headers: cookie ? { cookie } : {}, body: body || {} });
+}
+async function staff4(a, login_name, password) {
+  const r = await call4(a, 'POST', '/login', { body: { login_name, password } });
+  assert.equal(r.status, 200, `staff login ${login_name}: ${JSON.stringify(r.body)}`);
+  return r.headers['Set-Cookie'].split(';')[0];
+}
+const FAM_PW = 'Family-Pass-1';
+async function invite4(a, mgr, { resident_id = 'res-margaret', email = 'dana@example.com', family_name = 'Dana Ellis' } = {}) {
+  const inv = await call4(a, 'POST', '/family-admin/invites', { cookie: mgr, body: { resident_id, family_name, email } });
+  assert.equal(inv.status, 201, `invite: ${JSON.stringify(inv.body)}`);
+  return inv.body;
+}
+async function familyAccount4(a, mgr, opts = {}) {
+  const inv = await invite4(a, mgr, opts);
+  const acc = await call4(a, 'POST', '/family/invite/accept', { body: { token: inv.invite_token, password: FAM_PW } });
+  assert.equal(acc.status, 201, `accept: ${JSON.stringify(acc.body)}`);
+  const loginRes = await call4(a, 'POST', '/family/login', { body: { email: opts.email || 'dana@example.com', password: FAM_PW } });
+  assert.equal(loginRes.status, 200, `family login: ${JSON.stringify(loginRes.body)}`);
+  return { inv, account: acc.body, cookie: loginRes.headers['Set-Cookie'].split(';')[0] };
+}
+async function consent4(a, mgr, accountId, resident_id = 'res-margaret') {
+  const r = await call4(a, 'POST', '/family-admin/consents', { cookie: mgr, body: { family_account_id: accountId, resident_id, scope: 'menu, guest meals, preferences, reservations', notes: 'Recorded per facility practice.' } });
+  assert.equal(r.status, 201, `consent: ${JSON.stringify(r.body)}`);
+  return r.body;
+}
+const today4 = () => new Date().toISOString().slice(0, 10);
+
+describe('Phase 4 — family auth, consent, preferences (RD-170..RD-173)', () => {
+  test('no invite, no account: family login and family routes refuse strangers', async () => {
+    const a = makeApp4();
+    assert.equal((await call4(a, 'POST', '/family/login', { body: { email: 'nobody@example.com', password: 'Whatever-123' } })).status, 401);
+    assert.equal((await call4(a, 'GET', '/family/me')).status, 401);
+    assert.equal((await call4(a, 'GET', '/family/menu')).status, 401);
+    assert.equal((await call4(a, 'POST', '/family/invite/accept', { body: { token: 'not-a-real-token', password: FAM_PW } })).status, 400);
+  });
+
+  test('invite tokens are single-use and hashed at rest; the password policy applies', async () => {
+    const store = createMemoryStore(buildSeed());
+    const a = createApp(store);
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const inv = await invite4(a, mgr);
+    const rows = await store.list('family_invites');
+    assert.equal(rows.length, 1);
+    assert.ok(rows[0].token_hash && rows[0].token_hash !== inv.invite_token, 'the raw token is never stored');
+    assert.equal(rows[0].token_hash, auth.hashToken(inv.invite_token), 'the stored value is the token hash');
+    const weak = await call4(a, 'POST', '/family/invite/accept', { body: { token: inv.invite_token, password: 'short' } });
+    assert.equal(weak.status, 400, 'the facility password policy refuses a weak family password');
+    const acc = await call4(a, 'POST', '/family/invite/accept', { body: { token: inv.invite_token, password: FAM_PW } });
+    assert.equal(acc.status, 201);
+    const reuse = await call4(a, 'POST', '/family/invite/accept', { body: { token: inv.invite_token, password: FAM_PW } });
+    assert.equal(reuse.status, 400, 'a used invite cannot create a second account');
+    const badPw = await call4(a, 'POST', '/family/login', { body: { email: 'dana@example.com', password: 'Wrong-Pass-9' } });
+    assert.equal(badPw.status, 401);
+    const good = await call4(a, 'POST', '/family/login', { body: { email: 'dana@example.com', password: FAM_PW } });
+    assert.equal(good.status, 200);
+    assert.equal(good.body.role, 'family');
+  });
+
+  test('no data before consent; consent opens exactly one resident', async () => {
+    const a = makeApp4();
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const fam = await familyAccount4(a, mgr);
+    const me = await call4(a, 'GET', '/family/me', { cookie: fam.cookie });
+    assert.equal(me.status, 200);
+    assert.equal(me.body.consent, null);
+    assert.equal((await call4(a, 'GET', '/family/menu', { cookie: fam.cookie })).status, 403);
+    assert.equal((await call4(a, 'GET', '/family/home', { cookie: fam.cookie })).status, 403);
+    assert.equal((await call4(a, 'POST', '/family/preferences', { cookie: fam.cookie, body: { kind: 'like', text: 'x' } })).status, 403);
+    await consent4(a, mgr, fam.account.id);
+    const home = await call4(a, 'GET', '/family/home', { cookie: fam.cookie });
+    assert.equal(home.status, 200);
+    assert.equal(home.body.resident.id, 'res-margaret');
+    const menu = await call4(a, 'GET', '/family/menu', { cookie: fam.cookie });
+    assert.equal(menu.status, 200);
+    assert.ok(menu.body.items.length > 0);
+    const other = await call4(a, 'POST', '/family/reservations', { cookie: fam.cookie, body: { resident_id: 'res-ruth', table_id: 'tbl-2', service_date: today4(), meal_period: 'lunch', party_size: 2 } });
+    assert.equal(other.status, 403, 'a family account can never act for a second resident');
+  });
+
+  test('family and staff sessions are different worlds (allowlist, both directions)', async () => {
+    const a = makeApp4();
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const fam = await familyAccount4(a, mgr);
+    await consent4(a, mgr, fam.account.id);
+    assert.equal((await call4(a, 'GET', '/me', { cookie: fam.cookie })).status, 401, 'a family cookie is not a staff session');
+    assert.equal((await call4(a, 'GET', '/residents/res-margaret/dietary', { cookie: fam.cookie })).status, 401);
+    assert.equal((await call4(a, 'PUT', '/residents/res-margaret/dietary', { cookie: fam.cookie, body: { allergies: [] } })).status, 401, 'family can never write the dietary record');
+    assert.equal((await call4(a, 'GET', '/family-admin/preferences', { cookie: fam.cookie })).status, 401, 'family cannot reach the staff review queue');
+    assert.equal((await call4(a, 'GET', '/family/me', { cookie: mgr })).status, 401, 'a staff cookie is not a family session');
+    assert.equal((await call4(a, 'GET', '/family/anything-else', { cookie: fam.cookie })).status, 404, 'the family surface is an allowlist — unknown paths 404');
+  });
+
+  test('preferences: queue → approval writes a resident note + favorite; the dietary record is byte-identical', async () => {
+    const a = makeApp4();
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const fam = await familyAccount4(a, mgr);
+    await consent4(a, mgr, fam.account.id);
+    const dietaryBefore = JSON.stringify((await call4(a, 'GET', '/residents/res-margaret/dietary', { cookie: mgr })).body);
+    const sub = await call4(a, 'POST', '/family/preferences', { cookie: fam.cookie, body: { kind: 'like', menu_item_id: 'mi-garden-salad', text: 'She loves the garden salad at lunch.' } });
+    assert.equal(sub.status, 201, JSON.stringify(sub.body));
+    assert.equal(sub.body.status, 'pending');
+    const queue = await call4(a, 'GET', '/family-admin/preferences?status=pending', { cookie: mgr });
+    assert.equal(queue.body.length, 1);
+    const review = await call4(a, 'POST', `/family-admin/preferences/${sub.body.id}/review`, { cookie: mgr, body: { decision: 'approved' } });
+    assert.equal(review.status, 200);
+    const resident = await call4(a, 'GET', '/residents/res-margaret', { cookie: mgr });
+    assert.ok(resident.body.preference_notes.includes('Family preference'), 'the approved preference became a resident note');
+    assert.ok(resident.body.preference_notes.includes('garden salad'), 'with its text');
+    assert.ok((resident.body.favorites || []).some((f) => f.menu_item_id === 'mi-garden-salad'), 'an approved like also became a favorite');
+    const dietaryAfter = JSON.stringify((await call4(a, 'GET', '/residents/res-margaret/dietary', { cookie: mgr })).body);
+    assert.equal(dietaryAfter, dietaryBefore, 'RD-173: preferences never touch the dietary record — byte-identical');
+    const mine = await call4(a, 'GET', '/family/preferences', { cookie: fam.cookie });
+    assert.equal(mine.body[0].status, 'approved', 'the family member sees the outcome');
+  });
+
+  test('guest meals: red is blocked at booking; a safe booking approves and releases to a labeled guest order', async () => {
+    const a = makeApp4();
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const ava = await staff4(a, 'ava', 'demo-server');
+    const fam = await familyAccount4(a, mgr);
+    await consent4(a, mgr, fam.account.id);
+    const red = await call4(a, 'POST', '/family/guest-meals', { cookie: fam.cookie, body: { service_date: today4(), meal_period: 'lunch', table_id: 'tbl-1', guest_name: 'Dana', guest_count: 1, resident_items: [{ menu_item_id: 'mi-peanut-noodles', qty: 1 }], override: { reason: 'family says it is fine' } } });
+    assert.equal(red.status, 422, 'the engine blocks a peanut dish for a peanut-allergy resident — a family override is ignored');
+    assert.ok(red.body.blocked && red.body.blocked.length >= 1);
+    const safe = await call4(a, 'POST', '/family/guest-meals', { cookie: fam.cookie, body: { service_date: today4(), meal_period: 'lunch', table_id: 'tbl-1', guest_name: 'Dana', guest_count: 1, resident_items: [{ menu_item_id: 'mi-garden-salad', qty: 1 }], guest_items: [{ menu_item_id: 'mi-fruit-cup', qty: 1 }] } });
+    assert.equal(safe.status, 201, JSON.stringify(safe.body));
+    assert.equal(safe.body.status, 'pending_review');
+    const earlyRelease = await call4(a, 'POST', `/family-admin/guest-meals/${safe.body.id}/release`, { cookie: ava, body: {} });
+    assert.equal(earlyRelease.status, 409, 'an unapproved booking cannot be released');
+    const famRelease = await call4(a, 'POST', `/family-admin/guest-meals/${safe.body.id}/release`, { cookie: fam.cookie, body: {} });
+    assert.equal(famRelease.status, 401, 'family can never release their own booking');
+    const approve = await call4(a, 'POST', `/family-admin/guest-meals/${safe.body.id}/review`, { cookie: mgr, body: { decision: 'approved' } });
+    assert.equal(approve.status, 200);
+    const release = await call4(a, 'POST', `/family-admin/guest-meals/${safe.body.id}/release`, { cookie: ava, body: {} });
+    assert.equal(release.status, 201, JSON.stringify(release.body));
+    const order = release.body; // the release returns the full order bundle
+    const guestItem = order.items.find((i) => i.guest_label && /Dana/.test(i.guest_label));
+    assert.ok(guestItem, 'the guest dishes ride a seat labeled with the guest name');
+    assert.equal(guestItem.item_name, 'Fresh Fruit Cup');
+    const residentItem = order.items.find((i) => i.resident_name === 'Margaret Ellis');
+    assert.ok(residentItem && residentItem.item_name === 'Garden Salad', 'the resident dish is on the ticket under the resident');
+  });
+
+  test('a diet change between approval and release re-blocks; only a reasoned manager override releases', async () => {
+    const a = makeApp4();
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const ava = await staff4(a, 'ava', 'demo-server');
+    const fam = await familyAccount4(a, mgr);
+    await consent4(a, mgr, fam.account.id);
+    const safe = await call4(a, 'POST', '/family/guest-meals', { cookie: fam.cookie, body: { service_date: today4(), meal_period: 'lunch', table_id: 'tbl-2', guest_name: 'Dana', guest_count: 1, resident_items: [{ menu_item_id: 'mi-garden-salad', qty: 1 }] } });
+    assert.equal(safe.status, 201, 'the garden salad is safe on the current record');
+    await call4(a, 'POST', `/family-admin/guest-meals/${safe.body.id}/review`, { cookie: mgr, body: { decision: 'approved' } });
+    const dietaryNow = (await call4(a, 'GET', '/residents/res-margaret/dietary', { cookie: mgr })).body.dietary;
+    const put = await call4(a, 'PUT', '/residents/res-margaret/dietary', { cookie: mgr, body: { ...dietaryNow, texture: 'pureed' } });
+    assert.equal(put.status, 200, JSON.stringify(put.body));
+    const blocked = await call4(a, 'POST', `/family-admin/guest-meals/${safe.body.id}/release`, { cookie: ava, body: {} });
+    assert.equal(blocked.status, 422, 'the release re-runs the engine against the CURRENT record');
+    const noReason = await call4(a, 'POST', `/family-admin/guest-meals/${safe.body.id}/release`, { cookie: mgr, body: {} });
+    assert.equal(noReason.status, 400, 'even a manager needs a typed reason (the engine refuses a reason-less override)');
+    const released = await call4(a, 'POST', `/family-admin/guest-meals/${safe.body.id}/release`, { cookie: mgr, body: { override: { reason: 'Care team confirmed a small portion is fine per the care plan note.' } } });
+    assert.equal(released.status, 201, JSON.stringify(released.body));
+    const log = await call4(a, 'GET', '/reports/overrides', { cookie: mgr });
+    assert.ok((log.body.overrides || log.body).some((o) => o.order_id === released.body.id), 'the override is in the permanent log');
+  });
+
+  test('revoking consent and deactivating the account cut access immediately', async () => {
+    const a = makeApp4();
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const fam = await familyAccount4(a, mgr);
+    const consent = await consent4(a, mgr, fam.account.id);
+    assert.equal((await call4(a, 'GET', '/family/menu', { cookie: fam.cookie })).status, 200);
+    const revoke = await call4(a, 'POST', `/family-admin/consents/${consent.id}/revoke`, { cookie: mgr, body: {} });
+    assert.equal(revoke.status, 200);
+    assert.equal((await call4(a, 'GET', '/family/menu', { cookie: fam.cookie })).status, 403, 'the very next request is refused');
+    await consent4(a, mgr, fam.account.id);
+    assert.equal((await call4(a, 'GET', '/family/menu', { cookie: fam.cookie })).status, 200);
+    const deact = await call4(a, 'POST', `/family-admin/accounts/${fam.account.id}/deactivate`, { cookie: mgr, body: {} });
+    assert.equal(deact.status, 200);
+    assert.equal((await call4(a, 'GET', '/family/me', { cookie: fam.cookie })).status, 401, 'deactivation kills the live session too');
+  });
+
+  test('the demo visitor stays read-only and out of family administration', async () => {
+    const a = makeApp4();
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const demoAcct = await call4(a, 'POST', '/staff/demo-account', { cookie: mgr, body: {} });
+    assert.ok([200, 201].includes(demoAcct.status), 'demo account created (201) or reset (200)');
+    const demo = await staff4(a, 'demo', demoAcct.body.password);
+    assert.equal((await call4(a, 'GET', '/family-admin/preferences', { cookie: demo })).status, 403);
+    assert.equal((await call4(a, 'POST', '/family-admin/invites', { cookie: demo, body: { resident_id: 'res-margaret', family_name: 'X', email: 'x@example.com' } })).status, 403);
+    assert.equal((await call4(a, 'POST', '/events', { cookie: demo, body: { title: 'X', event_date: today4() } })).status, 403);
+  });
+});
+
+describe('Phase 4 — reservations, birthdays, events (RD-174..RD-176)', () => {
+  test('double-booking a table + meal period is refused; cancelling frees it', async () => {
+    const a = makeApp4();
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const body = { resident_id: 'res-margaret', table_id: 'tbl-3', service_date: today4(), meal_period: 'dinner', party_size: 4, guest_count: 2, guest_name: 'Family' };
+    const first = await call4(a, 'POST', '/reservations', { cookie: mgr, body });
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    const clash = await call4(a, 'POST', '/reservations', { cookie: mgr, body: { ...body, resident_id: 'res-ruth' } });
+    assert.equal(clash.status, 409);
+    assert.match(clash.body.error, /already reserved/);
+    const otherPeriod = await call4(a, 'POST', '/reservations', { cookie: mgr, body: { ...body, meal_period: 'lunch' } });
+    assert.equal(otherPeriod.status, 201, 'a different meal period is a different slot');
+    const cancel = await call4(a, 'POST', `/reservations/${first.body.id}/cancel`, { cookie: mgr, body: {} });
+    assert.equal(cancel.status, 200);
+    const rebook = await call4(a, 'POST', '/reservations', { cookie: mgr, body });
+    assert.equal(rebook.status, 201, 'a cancelled slot can be booked again');
+    const list = await call4(a, 'GET', `/reservations?date=${today4()}`, { cookie: mgr });
+    assert.ok(list.body.reservations.some((r) => r.id === rebook.body.id && r.resident_name === 'Margaret Ellis'));
+  });
+
+  test('family reservations: own resident only, same conflict rule', async () => {
+    const a = makeApp4();
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const fam = await familyAccount4(a, mgr);
+    await consent4(a, mgr, fam.account.id);
+    const staffBook = await call4(a, 'POST', '/reservations', { cookie: mgr, body: { resident_id: 'res-ruth', table_id: 'tbl-4', service_date: today4(), meal_period: 'lunch', party_size: 2 } });
+    assert.equal(staffBook.status, 201);
+    const clash = await call4(a, 'POST', '/family/reservations', { cookie: fam.cookie, body: { table_id: 'tbl-4', service_date: today4(), meal_period: 'lunch', party_size: 3 } });
+    assert.equal(clash.status, 409, 'a family booking hits the same server-side conflict rule');
+    const ok = await call4(a, 'POST', '/family/reservations', { cookie: fam.cookie, body: { table_id: 'tbl-5', service_date: today4(), meal_period: 'lunch', party_size: 3, guest_name: 'Dana' } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    assert.equal(ok.body.resident_id, 'res-margaret', 'the resident always comes from the consent, never the request');
+    const mine = await call4(a, 'GET', '/family/reservations', { cookie: fam.cookie });
+    assert.equal(mine.body.length, 1);
+  });
+
+  test('birthdays: month/day residents appear in the upcoming list; invalid month/day is refused', async () => {
+    const a = makeApp4();
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const in10 = new Date(Date.now() + 10 * 86400000);
+    const created = await call4(a, 'POST', '/residents', { cookie: mgr, body: { first_name: 'Nadia', last_name: 'Test', apartment_number: 'T10', birth_month: in10.getUTCMonth() + 1, birth_day: in10.getUTCDate() } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const list = await call4(a, 'GET', '/residents/birthdays/upcoming?days=30', { cookie: mgr });
+    const nadia = list.body.birthdays.find((b) => b.resident_id === created.body.id);
+    assert.ok(nadia, 'the month/day-only resident is listed');
+    assert.equal(nadia.days_until, 10);
+    assert.equal(nadia.turning_age, null, 'no birth year on file — no invented age');
+    const margaret = list.body.birthdays.find((b) => b.resident_id === 'res-margaret');
+    assert.ok(margaret && margaret.days_until === 0 && margaret.turning_age === new Date().getUTCFullYear() - 1941, 'the seeded full-date birthday is today with a real turning age');
+    const bad = await call4(a, 'POST', '/residents', { cookie: mgr, body: { first_name: 'Bad', last_name: 'Date', apartment_number: 'T11', birth_month: 13, birth_day: 5 } });
+    assert.equal(bad.status, 400);
+  });
+
+  test('events: manager creates; the board and the family view show it; a server cannot create', async () => {
+    const a = makeApp4();
+    const mgr = await staff4(a, 'manager', 'demo-manager');
+    const ava = await staff4(a, 'ava', 'demo-server');
+    const fam = await familyAccount4(a, mgr);
+    await consent4(a, mgr, fam.account.id);
+    const created = await call4(a, 'POST', '/events', { cookie: mgr, body: { title: 'Spring Tea Social', event_date: today4(), meal_period: 'lunch', venue: 'Main dining room', note: 'Families welcome' } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal((await call4(a, 'POST', '/events', { cookie: ava, body: { title: 'Nope', event_date: today4() } })).status, 403);
+    const board = await call4(a, 'GET', '/public/menu-board');
+    assert.equal(board.status, 200);
+    assert.ok(board.body.events.some((e) => e.title === 'Spring Tea Social'), 'the menu board shows today’s event');
+    assert.ok(!JSON.stringify(board.body).includes('resident'), 'the board payload still carries no resident data');
+    const home = await call4(a, 'GET', '/family/home', { cookie: fam.cookie });
+    assert.ok(home.body.events.some((e) => e.title === 'Spring Tea Social'), 'the family view shows it too');
+    const del = await call4(a, 'DELETE', `/events/${created.body.id}`, { cookie: mgr });
+    assert.equal(del.status, 200);
+  });
+});
+
+describe('Phase 4 — upcoming birthdays unit (RD-175)', () => {
+  const ft = require('../lib/facility-time');
+  const settings = { timezone: 'UTC' };
+  test('month/day, full date, year wrap, turning age, inactive excluded', () => {
+    const now = new Date('2027-12-28T12:00:00Z');
+    const residents = [
+      { id: 'a', first_name: 'Wrap', last_name: 'Year', birth_month: 1, birth_day: 5, is_active: true },
+      { id: 'b', first_name: 'Full', last_name: 'Date', birth_date: '1950-01-02', is_active: true },
+      { id: 'c', first_name: 'Far', last_name: 'Away', birth_month: 6, birth_day: 1, is_active: true },
+      { id: 'd', first_name: 'Gone', last_name: 'Inactive', birth_month: 12, birth_day: 30, is_active: false },
+      { id: 'e', first_name: 'None', last_name: 'OnFile', is_active: true },
+    ];
+    const out = ft.upcomingBirthdays(residents, settings, now, 30);
+    assert.deepEqual(out.map((x) => x.resident_id), ['b', 'a'], 'sorted by days until, wrapped across the year end');
+    assert.equal(out[0].days_until, 5);
+    assert.equal(out[0].turning_age, 78);
+    assert.equal(out[1].days_until, 8);
+    assert.equal(out[1].turning_age, null);
+  });
+});
+
+describe('Phase 4 — kiosk + client sources (RD-168, RD-169, RD-177)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const pub = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+  test('kiosk mode: read-aloud wiring, speaker toggle, ≥64px targets', () => {
+    const appSrc = pub('app.js');
+    const indexSrc = pub('index.html');
+    const css = pub('styles.css');
+    assert.ok(appSrc.includes('speechSynthesis'), 'read-aloud uses the built-in speech synthesis (RD-169)');
+    assert.ok(appSrc.includes('function speak('), 'one speak helper drives every kiosk prompt');
+    assert.ok(indexSrc.includes('id="self-speak"'), 'the speaker toggle is on the kiosk screen');
+    assert.ok(appSrc.includes('kiosk-mode'), 'entering the kiosk toggles kiosk mode');
+    assert.ok(css.includes('body.kiosk-mode #view-self .btn{min-height:64px'), 'kiosk buttons are at least 64px (RD-168)');
+    assert.ok(indexSrc.includes('id="view-family"'), 'the family view ships (RD-177)');
+    assert.ok(indexSrc.includes('data-mtab="family"') && indexSrc.includes('id="mtab-family"'), 'the manager Family & events tab ships');
+    assert.ok(indexSrc.includes('id="fam-invite-code"'), 'the invite-code entry is on the sign-in screen');
+    assert.ok(pub('board.html').includes('id="board-events"'), 'the board has the events strip');
+  });
+  test('i18n parity holds with the Phase 4 keys, including the spoken kiosk outcomes', () => {
+    const vm = require('node:vm');
+    const src = pub('app.js');
+    const start = src.indexOf('const I18N = ');
+    const end = src.indexOf('\n};', start);
+    const I18N = vm.runInNewContext(`(${src.slice(start + 'const I18N = '.length, end + 2)})`);
+    assert.deepEqual(Object.keys(I18N.es).sort(), Object.keys(I18N.en).sort(), 'es carries exactly the en key set');
+    for (const key of ['kiosk_blocked', 'kiosk_not_reviewed', 'kiosk_added', 'kiosk_sent', 'fam_signin_title', 'fam_book_title', 'fam_pref_title', 'mf_title', 'mf_consent_note']) {
+      assert.ok(I18N.en[key], `en has ${key}`);
+      assert.ok(I18N.es[key] && I18N.es[key] !== I18N.en[key], `es has a real translation for ${key}`);
+    }
+    assert.match(I18N.en.kiosk_blocked, /isn't safe/, 'the blocked message is plain language in English');
+    assert.match(I18N.es.kiosk_blocked, /no es seguro/, 'and in Spanish');
+    assert.match(I18N.en.kiosk_not_reviewed, /staff member/, 'the not-reviewed message sends the resident to staff, never a silent pass');
+  });
+  test('the kiosk engine path still blocks red and passes safe (API level)', async () => {
+    const a = makeApp4();
+    const kiosk = await staff4(a, 'kiosk', 'demo-kiosk');
+    const blocked = await call4(a, 'POST', '/self-orders', { cookie: kiosk, body: { resident_id: 'res-margaret', meal_period: 'lunch', mode: 'kiosk', items: [{ menu_item_id: 'mi-peanut-noodles' }] } });
+    assert.equal(blocked.status, 422);
+    const ok = await call4(a, 'POST', '/self-orders', { cookie: kiosk, body: { resident_id: 'res-margaret', meal_period: 'lunch', mode: 'kiosk', items: [{ menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
   });
 });

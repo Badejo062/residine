@@ -123,6 +123,24 @@
     <p class="muted" data-i18n="family_note">Nutrition values are entered by the facility. Items marked "not entered" have no values on file.</p>
     <div id="family-menu"></div>
   </section>
+  <!-- Phase 4 (RD-170/RD-177): family sign-in + invite acceptance.
+       A separate account type from staff — its own form, its own
+       session, and nothing behind it until consent is recorded. -->
+  <section class="card" id="family-login-card">
+    <h2 data-i18n="fam_signin_title">Family sign in</h2>
+    <p class="muted" data-i18n="fam_signin_note">For family members with an invitation from the dining team.</p>
+    <label><span data-i18n="fam_email">Email</span> <input id="fam-email" type="email" autocomplete="username"></label>
+    <label><span data-i18n="fam_password">Password</span> <span class="pw-wrap"><input id="fam-pass" type="password" autocomplete="current-password"><button type="button" class="pw-toggle" data-pw-toggle="fam-pass">Show</button></span></label>
+    <button id="fam-login-btn" class="btn primary big" data-i18n="fam_signin_btn">Sign in</button>
+    <p id="fam-login-error" class="error" role="alert"></p>
+    <h3 data-i18n="fam_invite_title">Have an invite?</h3>
+    <p class="muted" data-i18n="fam_invite_note">Enter the invite code the dining team gave you, then choose your password.</p>
+    <label><span data-i18n="fam_invite_code">Invite code</span> <input id="fam-invite-code" autocomplete="off"></label>
+    <label><span data-i18n="fam_new_password">Choose a password</span> <span class="pw-wrap"><input id="fam-new-pass" type="password" autocomplete="new-password"><button type="button" class="pw-toggle" data-pw-toggle="fam-new-pass">Show</button></span></label>
+    <button id="fam-accept-btn" class="btn big" data-i18n="fam_accept_btn">Create my account</button>
+    <p id="fam-accept-msg" class="ok-note"></p>
+    <p id="fam-accept-error" class="error" role="alert"></p>
+  </section>
   </div>
   </div>
 
@@ -274,6 +292,8 @@
     </div>
     <div class="card"><h2 data-i18n="kitchen_now">Kitchen right now</h2><div id="load-box" class="load">Loading…</div></div>
     <div class="card"><h2 data-i18n="my_orders">My orders today</h2><div id="my-orders"></div></div>
+    <div class="card"><h2 data-i18n="res_today">Today's reservations</h2><div id="home-reservations"></div></div>
+    <div class="card"><h2 data-i18n="ev_today">Today's events</h2><div id="home-events"></div></div>
   </section>
 
   <section id="tab-preorders" hidden>
@@ -411,6 +431,7 @@
     <button data-mtab="plans" class="tab" data-i18n="tab_plans">Meal plans</button>
     <button data-mtab="preorders" class="tab" data-i18n="tab_preorders">Pre-orders</button>
     <button data-mtab="reports" class="tab" data-i18n="tab_reports">Reports</button>
+    <button data-mtab="family" class="tab" data-i18n="mf_title">Family &amp; events</button>
     <button data-mtab="features" class="tab">Features &amp; Plugins</button>
     <button data-mtab="settings" class="tab" data-i18n="tab_settings">Settings</button>
   </nav>
@@ -422,6 +443,7 @@
   <section id="mtab-plans" class="card" hidden></section>
   <section id="mtab-preorders" class="card" hidden></section>
   <section id="mtab-reports" class="card" hidden></section>
+  <section id="mtab-family" class="card" hidden></section>
   <section id="mtab-features" class="card" hidden></section>
   <section id="mtab-settings" class="card" hidden></section>
 </main>
@@ -492,10 +514,85 @@
   </section>
 </main>
 
+<main id="view-family" class="view" hidden>
+  <section class="card" id="fam-waiting" hidden>
+    <h2 data-i18n="fam_waiting_title">One more step</h2>
+    <p data-i18n="fam_waiting_body">Your account is ready. Before you can see menus or book meals, the facility records consent for your resident. Please ask the dining team — this screen opens as soon as it is recorded.</p>
+  </section>
+  <div id="fam-main" hidden>
+    <section class="card">
+      <h2 id="fam-resident-line"></h2>
+      <div id="fam-birthday"></div>
+    </section>
+    <section class="card">
+      <h2 data-i18n="fam_events_title">Coming up at the facility</h2>
+      <div id="fam-events"></div>
+    </section>
+    <section class="card">
+      <h2 data-i18n="fam_menu">Menu</h2>
+      <div id="fam-menu"></div>
+    </section>
+    <section class="card">
+      <h2 data-i18n="fam_book_title">Book a guest meal</h2>
+      <p class="muted" data-i18n="fam_book_note">Book dishes for your resident and for guests joining them. The resident's dishes are checked against their dietary record, just like any order.</p>
+      <div class="row">
+        <label><span data-i18n="fam_date">Date</span> <input id="fam-bk-date" type="date"></label>
+        <label><span data-i18n="meal">Meal</span> <select id="fam-bk-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select></label>
+        <label><span data-i18n="fam_table">Table</span> <select id="fam-bk-table"></select></label>
+      </div>
+      <div class="row">
+        <label><span data-i18n="fam_guest_name">Guest name(s)</span> <input id="fam-bk-guest-name"></label>
+        <label><span data-i18n="fam_guest_count">How many guests</span> <input id="fam-bk-guest-count" type="number" min="1" max="20" value="1"></label>
+      </div>
+      <h3 data-i18n="fam_resident_dishes">Dishes for your resident</h3>
+      <div id="fam-bk-resident-dishes" class="fam-checks"></div>
+      <h3 data-i18n="fam_guest_dishes">Dishes for guests</h3>
+      <div id="fam-bk-guest-dishes" class="fam-checks"></div>
+      <button id="fam-bk-btn" class="btn primary big" data-i18n="fam_book_btn">Send booking for staff review</button>
+      <p id="fam-bk-msg" class="muted" role="status"></p>
+      <h3 data-i18n="fam_my_bookings">My guest-meal bookings</h3>
+      <div id="fam-bookings"></div>
+    </section>
+    <section class="card">
+      <h2 data-i18n="fam_pref_title">Send a preference</h2>
+      <p class="muted" data-i18n="fam_pref_note">Tell the team what your resident likes or dislikes. Staff review every preference before it is added to the resident’s notes. Preferences never change the dietary record — only the care team can do that.</p>
+      <div class="row">
+        <label><span data-i18n="fam_pref_kind">Kind</span> <select id="fam-pref-kind"><option value="like" data-i18n="fam_like">Likes</option><option value="dislike" data-i18n="fam_dislike">Dislikes</option><option value="note" data-i18n="fam_note_kind">Note</option></select></label>
+        <label><span data-i18n="fam_pref_dish">Dish (optional)</span> <select id="fam-pref-dish"></select></label>
+      </div>
+      <label><span data-i18n="fam_pref_text">Preference</span> <textarea id="fam-pref-text" rows="3"></textarea></label>
+      <button id="fam-pref-btn" class="btn primary big" data-i18n="fam_pref_send">Send for staff review</button>
+      <p id="fam-pref-msg" class="muted" role="status"></p>
+      <h3 data-i18n="fam_my_prefs">My preferences</h3>
+      <div id="fam-prefs"></div>
+    </section>
+    <section class="card">
+      <h2 data-i18n="fam_res_title">Table reservations</h2>
+      <h3 data-i18n="fam_res_book">Book a table</h3>
+      <div class="row">
+        <label><span data-i18n="fam_date">Date</span> <input id="fam-res-date" type="date"></label>
+        <label><span data-i18n="meal">Meal</span> <select id="fam-res-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select></label>
+        <label><span data-i18n="fam_table">Table</span> <select id="fam-res-table"></select></label>
+        <label><span data-i18n="fam_party_size">People in total</span> <input id="fam-res-size" type="number" min="1" max="50" value="2"></label>
+        <label><span data-i18n="fam_guest_name">Guest name(s)</span> <input id="fam-res-guest"></label>
+      </div>
+      <button id="fam-res-btn" class="btn primary big" data-i18n="fam_res_btn">Book the table</button>
+      <p id="fam-res-msg" class="muted" role="status"></p>
+      <h3 data-i18n="fam_my_res">Upcoming reservations</h3>
+      <div id="fam-res-list"></div>
+    </section>
+  </div>
+</main>
+
 <main id="view-self" class="view" hidden>
   <section class="card">
-    <h2 data-i18n="self_title">Order your meal</h2>
+    <div class="row kiosk-head">
+      <h2 data-i18n="self_title">Order your meal</h2>
+      <!-- Phase 4 (RD-169): read-aloud toggle — on every kiosk screen. -->
+      <button id="self-speak" class="btn" type="button" aria-pressed="true">🔊 Read aloud</button>
+    </div>
     <p id="self-disabled" class="warn-box" hidden>Self-ordering is turned off right now. Please ask a staff member to take your order — they will be happy to help.</p>
+    <p id="self-not-reviewed" class="warn-box" role="alert" hidden></p>
     <p class="muted" data-i18n="self_note">Find your name, pick your dishes, and send. If a dish is not right for your dietary record, a staff member will help you choose another.</p>
     <div class="row">
       <label><span data-i18n="self_where">Where will you eat?</span> <select id="self-mode"><option value="kiosk">Dining room (kiosk)</option><option value="in_room">In my room (tray)</option></select></label>
