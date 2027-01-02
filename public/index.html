@@ -505,9 +505,10 @@
   <div class="modal-card">
     <h2>⛔ Dietary hard stop</h2>
     <div id="override-detail"></div>
-    <p>A manager can override this. The override is recorded in the audit log.</p>
+    <p>A manager can override this. The override — with its reason — is recorded in the permanent override log.</p>
     <label>Manager login <input id="override-login"></label>
     <label>Manager password <span class="pw-wrap"><input id="override-pass" type="password"><button type="button" class="pw-toggle" data-pw-toggle="override-pass">Show</button></span></label>
+    <label>Reason (required — kept in the permanent override log) <textarea id="override-reason" rows="2"></textarea></label>
     <p id="override-error" class="error" role="alert"></p>
     <div class="row">
       <button id="override-confirm" class="btn danger">Manager override &amp; send</button>

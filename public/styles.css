@@ -94,6 +94,18 @@ input:focus,select:focus,textarea:focus{border-color:var(--brand-2);box-shadow:0
 .ticket.late .age{background:var(--warn);color:#fff;animation:age-pulse 1.6s ease-in-out infinite}
 @keyframes age-pulse{0%,100%{opacity:1}50%{opacity:.55}}
 .badge{display:inline-block;border-radius:999px;padding:.14rem .62rem;font-size:.8rem;font-weight:700;background:var(--brand-soft);color:var(--brand)}
+/* Phase 2 (RD-155): caution badge + the three safety-level chips —
+   always labeled in words, never color alone. */
+.badge.caution{background:var(--amber-soft);color:#664d03;border:1px solid #d9a92c}
+.safety-chip{display:inline-block;border-radius:999px;padding:.1rem .55rem;font-size:.78rem;font-weight:800;vertical-align:middle}
+.safety-green{background:#e2f2e4;color:#1d5c2a;border:1px solid #7fb98a}
+.safety-yellow{background:var(--amber-soft);color:#664d03;border:1px solid #d9a92c}
+.safety-red{background:var(--warn);color:#fff}
+.diet-alert-banner{background:linear-gradient(180deg,#c22e25,var(--warn-deep));color:#fff;border-radius:var(--radius-sm);padding:.6rem .8rem;margin:.5rem 0;font-weight:700;line-height:1.45}
+.diet-alert-flag{color:var(--warn-deep)}
+.allergy-confirmed{color:#1d5c2a;font-weight:700;margin:.3rem 0}
+.allergy-confirm-row{margin:.3rem 0}
+.profile-photo{max-width:180px;border-radius:var(--radius-sm);display:block;margin-bottom:.6rem}
 .badge.guest{background:#e8e4f7;color:#3d2f7a}
 .badge.allergy{background:var(--warn);color:#fff;box-shadow:0 1px 4px rgba(179,38,30,.35)}
 .badge.diet{background:#eef3ee;color:var(--brand);border:1px solid var(--line-strong)}

@@ -28,7 +28,7 @@ function storeSet(key, value) {
   try { localStorage.setItem(key, value); } catch { /* the session copy above carries it */ }
 }
 // [safe-storage:end]
-const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: storeGet('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: storeGet('rd-large-text') === '1', cycleSel: null, challengeToken: null, account: null, enrolling: false, resetTimer: null, codeTimer: null, activeView: null, allergens: null, ownerGuardDismissed: false };
+const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: storeGet('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: storeGet('rd-large-text') === '1', cycleSel: null, challengeToken: null, account: null, enrolling: false, resetTimer: null, codeTimer: null, activeView: null, allergens: null, ownerGuardDismissed: false, iddsiData: null, iddsiMappings: { food: {}, liquid: {} } };
 const money = (cents) => `$${((cents || 0) / 100).toFixed(2)}`;
 
 // B-08: Spanish toggle for staff screens. Static screen chrome is
@@ -47,7 +47,8 @@ const I18N = {
     dietary_title: 'Dietary record', allergies_label: 'Allergies (shared list)', severity_label: 'Severity', mild: 'Mild', moderate: 'Moderate', severe: 'Severe', custom_allergen: 'Custom allergen', custom_ph: 'e.g., cashews, mustard', diet_type_label: 'Diet type', texture_label: 'Food texture', liquid_label: 'Liquid thickness (IDDSI-aligned)', fluid_label: 'Fluid limit', fluid_ph: 'e.g., 1500 ml per day', dislikes_label: 'Dislikes', notes_label: 'Notes / other restrictions', alcohol_label: 'Alcohol allowed', last_updated: 'Last updated', by_label: 'by', needs_review: 'Needs review — not on the shared list', legacy_keep: 'Keep as-is for now', legacy_custom: 'Keep as a custom entry', legacy_remove: 'Remove it', legacy_map: 'Map to',
     photo_for: 'Photo for', upload_photo: 'Upload photo', choose_image_first: 'Choose an image file first.', consent_required: 'Consent must be confirmed before a photo can be stored.', consent_text: 'The resident or their representative has consented to this photo being stored for identity confirmation at the table.', confirm_remove_photo: 'Remove this resident’s photo?',
     price_dollars: 'Price (dollars)', missed_notyet: 'The cutoff for this meal has not passed yet in facility time, so nobody is flagged yet.', missed_heading: 'Missed-meal check', facility_time_title: 'Facility time', timezone_label: 'Time zone', meal_hours_title: 'Meal hours', meal_start: 'starts', meal_cutoff: 'cutoff',
-    confirm_plan_reset: 'Reset the period for ALL plan accounts? Balances return to the plan allowance.', confirm_demo_remove: 'Remove all demo data? Only the flagged demo records are deleted — your own residents, menus, and staff stay exactly as they are.', confirm_cycle_delete: 'Delete this menu cycle and all its day assignments? Menu items themselves are not deleted.', review_note_label: 'Note for the server (optional)' },
+    confirm_plan_reset: 'Reset the period for ALL plan accounts? Balances return to the plan allowance.', confirm_demo_remove: 'Remove all demo data? Only the flagged demo records are deleted — your own residents, menus, and staff stay exactly as they are.', confirm_cycle_delete: 'Delete this menu cycle and all its day assignments? Menu items themselves are not deleted.', review_note_label: 'Note for the server (optional)',
+    safety_safe: 'Safe', safety_caution: 'Caution', safety_blocked: 'Blocked', not_reviewed: 'Not reviewed', reviewed_by: 'Reviewed by', saving_reviews: 'Saving this form marks the record reviewed by you.', iddsi_food_label: 'IDDSI food level', iddsi_drink_label: 'IDDSI drink level', iddsi_dish_label: 'IDDSI level', iddsi_not_set: 'Not set', cautions_recorded: 'Caution recorded on the order:', override_reason_label: 'Reason (required — kept in the permanent override log)', override_reason_required: 'Type the reason for this override — it is kept in the permanent override log.', override_log_title: 'Permanent override log', override_log_note: 'Every manager override of a safety block, with its reason. This log cannot be edited or deleted in the app.', no_overrides: 'No overrides recorded.', col_when: 'When', col_who: 'Manager', col_resident: 'Resident', col_dish: 'Dish', col_reason: 'Reason', col_asked: 'Asked by', diet_alert_banner: 'Diet changed — now blocked, do not serve', resolve_flag: 'Resolve flag', resolve_reason_ph: 'Why may the kitchen proceed?', allergy_confirm: 'Confirm allergy items', allergy_confirmed_by: 'Allergy items confirmed by', mobility_label: 'Mobility needs', mobility_ph: 'e.g., wheelchair; needs a chair with arms', usual_table_label: 'Usual table', usual_seat_label: 'Usual seat', profile: 'Profile', order_history: 'Order history', no_orders_yet: 'No orders yet.', diet_summary: 'Diet summary', favorites_label: 'Favorites', iddsi_mapping_title: 'IDDSI mapping', iddsi_mapping_body: 'Legacy texture and liquid-thickness values are never mapped automatically. Assign each value in use its IDDSI level; until a value is mapped, orders involving it show a caution instead of a confirmed safe.', needs_mapping: 'Needs mapping', mapping_saved: 'Mapping saved.', col_value: 'Value in use', col_level: 'IDDSI level', unmapped: 'Not mapped', cautions_heading: 'Cautions — allowed, recorded on the order', blocked_heading: 'Blocked — manager override required' },
   es: { signin: 'Inicio de sesión del personal', signin_btn: 'Iniciar sesión', family_menu: 'Menú familiar — vea los platos de esta semana', family_title: 'Menú para familias', family_note: 'Los valores nutricionales los ingresa el centro. Los artículos marcados como "no ingresado" no tienen valores registrados.', tab_orders: 'Mis pedidos', tab_table: 'Mesa nueva', tab_residents: 'Residentes', tab_preorders: 'Pedidos anticipados', tab_handover: 'Entrega de turno', tab_menu: 'Menú', tab_staff: 'Personal y turnos', tab_plans: 'Planes de comida', tab_reports: 'Informes', tab_settings: 'Ajustes', kitchen_now: 'Cocina ahora', my_orders: 'Mis pedidos de hoy', preorders_title: 'Pedidos anticipados — planifique una comida', preorders_note: 'Elija un residente, una fecha y una comida. Un gerente revisa cada pedido anticipado antes de que llegue a la cocina.', po_save: 'Guardar pedido anticipado', po_submit: 'Guardar y enviar a revisión del gerente', po_mine: 'Mis pedidos anticipados', handover_title: 'Notas de entrega de turno', handover_new: 'Nueva nota para el siguiente turno', handover_add: 'Agregar nota', course: 'Tiempo para los próximos platos', order_type: 'Tipo de pedido', voice: 'Nota de voz / repetir', review: 'Revisar', send: 'Enviar todo el pedido a la cocina', kds_load: 'Carga de cocina', kds_tickets: 'Tickets (más antiguos primero)', station: 'Estación', venue: 'Lugar', self_title: 'Pida su comida', self_note: 'Encuentre su nombre, elija sus platos y envíe. Si un plato no es adecuado para su registro dietético, un miembro del personal le ayudará a elegir otro.', self_where: '¿Dónde comerá?', meal: 'Comida', self_send: 'Enviar mi pedido',
     view_server: 'Vista del mesero', view_kitchen: 'Vista de cocina', view_manager: 'Vista del gerente', back: 'Atrás', my_account: 'Mi cuenta', resident_lookup: 'Buscar residentes', board86: 'Tablero 86 — toque para marcar agotado / disponible', search_resident: 'Buscar residente', service_date: 'Fecha de servicio', your_name_apt: 'Su nombre o número de apartamento',
     close: 'Cerrar', cancel: 'Cancelar', save: 'Guardar', saved: 'Guardado.', remove: 'Quitar', add: 'Agregar', dlg_ok: 'Aceptar', loading: 'Cargando…', pw_show: 'Mostrar', pw_hide: 'Ocultar',
@@ -59,7 +60,8 @@ const I18N = {
     dietary_title: 'Registro dietético', allergies_label: 'Alergias (lista compartida)', severity_label: 'Gravedad', mild: 'Leve', moderate: 'Moderada', severe: 'Grave', custom_allergen: 'Alérgeno personalizado', custom_ph: 'p. ej., anacardos, mostaza', diet_type_label: 'Tipo de dieta', texture_label: 'Textura de los alimentos', liquid_label: 'Espesor de líquidos (alineado con IDDSI)', fluid_label: 'Límite de líquidos', fluid_ph: 'p. ej., 1500 ml al día', dislikes_label: 'No le gusta', notes_label: 'Notas / otras restricciones', alcohol_label: 'Alcohol permitido', last_updated: 'Última actualización', by_label: 'por', needs_review: 'Por revisar — no está en la lista compartida', legacy_keep: 'Conservar tal cual por ahora', legacy_custom: 'Conservar como entrada personalizada', legacy_remove: 'Eliminarla', legacy_map: 'Asignar a',
     photo_for: 'Foto de', upload_photo: 'Subir foto', choose_image_first: 'Primero elija un archivo de imagen.', consent_required: 'Debe confirmarse el consentimiento antes de guardar una foto.', consent_text: 'El residente o su representante ha consentido que esta foto se guarde para confirmar su identidad en la mesa.', confirm_remove_photo: '¿Eliminar la foto de este residente?',
     price_dollars: 'Precio (dólares)', missed_notyet: 'La hora límite de esta comida aún no ha pasado en la hora del centro, así que todavía no se marca a nadie.', missed_heading: 'Control de comidas perdidas', facility_time_title: 'Hora del centro', timezone_label: 'Zona horaria', meal_hours_title: 'Horario de comidas', meal_start: 'empieza', meal_cutoff: 'límite',
-    confirm_plan_reset: '¿Restablecer el período para TODAS las cuentas de planes? Los saldos vuelven a la asignación del plan.', confirm_demo_remove: '¿Eliminar todos los datos de demostración? Solo se eliminan los registros marcados como demostración — sus propios residentes, menús y personal quedan exactamente como están.', confirm_cycle_delete: '¿Eliminar este ciclo de menú y todas sus asignaciones de días? Los platos en sí no se eliminan.', review_note_label: 'Nota para el mesero (opcional)' },
+    confirm_plan_reset: '¿Restablecer el período para TODAS las cuentas de planes? Los saldos vuelven a la asignación del plan.', confirm_demo_remove: '¿Eliminar todos los datos de demostración? Solo se eliminan los registros marcados como demostración — sus propios residentes, menús y personal quedan exactamente como están.', confirm_cycle_delete: '¿Eliminar este ciclo de menú y todas sus asignaciones de días? Los platos en sí no se eliminan.', review_note_label: 'Nota para el mesero (opcional)',
+    safety_safe: 'Seguro', safety_caution: 'Precaución', safety_blocked: 'Bloqueado', not_reviewed: 'Sin revisar', reviewed_by: 'Revisado por', saving_reviews: 'Guardar este formulario marca el registro como revisado por usted.', iddsi_food_label: 'Nivel IDDSI de alimentos', iddsi_drink_label: 'Nivel IDDSI de bebidas', iddsi_dish_label: 'Nivel IDDSI', iddsi_not_set: 'Sin asignar', cautions_recorded: 'Precaución registrada en el pedido:', override_reason_label: 'Motivo (obligatorio — se guarda en el registro permanente de autorizaciones)', override_reason_required: 'Escriba el motivo de esta autorización — se guarda en el registro permanente.', override_log_title: 'Registro permanente de autorizaciones', override_log_note: 'Cada autorización de un gerente sobre un bloqueo de seguridad, con su motivo. Este registro no se puede editar ni eliminar en la aplicación.', no_overrides: 'No hay autorizaciones registradas.', col_when: 'Cuándo', col_who: 'Gerente', col_resident: 'Residente', col_dish: 'Plato', col_reason: 'Motivo', col_asked: 'Solicitado por', diet_alert_banner: 'La dieta cambió — ahora está bloqueado, no servir', resolve_flag: 'Resolver marca', resolve_reason_ph: '¿Por qué puede continuar la cocina?', allergy_confirm: 'Confirmar platos con alérgenos', allergy_confirmed_by: 'Platos con alérgenos confirmados por', mobility_label: 'Necesidades de movilidad', mobility_ph: 'p. ej., silla de ruedas; necesita una silla con brazos', usual_table_label: 'Mesa habitual', usual_seat_label: 'Asiento habitual', profile: 'Perfil', order_history: 'Historial de pedidos', no_orders_yet: 'Aún no hay pedidos.', diet_summary: 'Resumen de la dieta', favorites_label: 'Favoritos', iddsi_mapping_title: 'Asignación IDDSI', iddsi_mapping_body: 'Los valores antiguos de textura y espesor de líquidos nunca se asignan automáticamente. Asigne a cada valor en uso su nivel IDDSI; hasta que un valor esté asignado, los pedidos que lo incluyan muestran una precaución en lugar de un seguro confirmado.', needs_mapping: 'Necesita asignación', mapping_saved: 'Asignación guardada.', col_value: 'Valor en uso', col_level: 'Nivel IDDSI', unmapped: 'Sin asignar', cautions_heading: 'Precauciones — permitido, registrado en el pedido', blocked_heading: 'Bloqueado — se requiere autorización del gerente' },
 };
 // Phase 1 (RD-138): server error strings the client shows raw are
 // mapped here, so a Spanish session never surfaces an English error.
@@ -77,6 +79,12 @@ const ERR_ES = {
   'label is required.': 'La etiqueta es obligatoria.',
   'first_name, last_name and apartment_number are required.': 'Se requieren nombre, apellido y número de apartamento.',
   'name, meal_period and category are required.': 'Se requieren nombre, comida y categoría.',
+  'A manager override needs a reason. The manager must type why this blocked item is being served anyway — the reason is kept in the permanent override log.': 'Una autorización del gerente necesita un motivo. El gerente debe escribir por qué este plato bloqueado se servirá de todos modos — el motivo se guarda en el registro permanente de autorizaciones.',
+  'This ticket has allergy items. Confirm the allergy items before marking it ready.': 'Este ticket tiene platos con alérgenos. Confirme los platos con alérgenos antes de marcarlo listo.',
+  'This ticket has an item flagged "diet changed — now blocked, do not serve". A manager must resolve the flag before the ticket can be marked ready.': 'Este ticket tiene un plato marcado "la dieta cambió — ahora está bloqueado, no servir". Un gerente debe resolver la marca antes de que el ticket pueda marcarse listo.',
+  'Resolving a diet-change flag needs a reason — it is kept with the ticket record.': 'Resolver una marca de cambio de dieta necesita un motivo — se guarda con el registro del ticket.',
+  'Some items cannot be ordered for this resident because of their dietary record or meal plan. Please ask a staff member for help.': 'Algunos platos no se pueden pedir para este residente por su registro dietético o plan de comidas. Pida ayuda a un miembro del personal.',
+  'Dietary hard stop: this pre-order conflicts with the resident dietary record. A manager override is required.': 'Bloqueo dietético: este pedido anticipado entra en conflicto con el registro dietético del residente. Se requiere la autorización de un gerente.',
 };
 function t(key) {
   const dict = I18N[state.lang] || I18N.en;
@@ -140,6 +148,113 @@ async function ensureAllergens() {
   return state.allergens;
 }
 function allergenName(a) { return state.lang === 'es' ? a.es : a.en; }
+
+// ---------------- Phase 2: IDDSI + safety levels (RD-147/RD-148) --
+// The IDDSI scales and the manager-confirmed legacy mappings come
+// from the API (GET /iddsi/mappings) — the client keeps no second
+// copy. The mappings feed the viewkit assessItem mirror so the
+// order screen shows the same green/yellow/red the server will
+// return; the server remains the final word.
+function normMapKey(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' '); }
+async function ensureIddsi(force = false) {
+  if (!state.iddsiData || force) {
+    try { state.iddsiData = await api('/iddsi/mappings'); } catch { state.iddsiData = null; }
+  }
+  const maps = { food: {}, liquid: {} };
+  if (state.iddsiData) {
+    for (const r of state.iddsiData.food || []) if (r.iddsi_level != null) maps.food[normMapKey(r.legacy_value)] = r.iddsi_level;
+    for (const r of state.iddsiData.liquid || []) if (r.iddsi_level != null) maps.liquid[normMapKey(r.legacy_value)] = r.iddsi_level;
+  }
+  state.iddsiMappings = maps;
+  return state.iddsiData;
+}
+function iddsiLabel(kind, level) {
+  if (level == null || !state.iddsiData) return '';
+  const list = kind === 'drink' ? state.iddsiData.drink_levels : state.iddsiData.food_levels;
+  const row = (list || []).find((l) => l.level === level);
+  if (!row) return '';
+  return `IDDSI ${row.level} — ${state.lang === 'es' ? row.es : row.en}`;
+}
+function iddsiOptions(kind, selected) {
+  if (!state.iddsiData) return `<option value="">${esc(t('iddsi_not_set'))}</option>`;
+  const list = kind === 'drink' ? state.iddsiData.drink_levels : state.iddsiData.food_levels;
+  return `<option value=""${selected == null ? ' selected' : ''}>${esc(t('iddsi_not_set'))}</option>`
+    + (list || []).map((l) => `<option value="${l.level}"${selected === l.level ? ' selected' : ''}>IDDSI ${l.level} — ${esc(state.lang === 'es' ? l.es : l.en)}</option>`).join('');
+}
+// The three safety levels as a labeled chip — text, never color alone.
+function levelChip(level) {
+  const label = level === 'red' ? t('safety_blocked') : level === 'yellow' ? t('safety_caution') : t('safety_safe');
+  return `<span class="safety-chip safety-${level}">${esc(label)}</span>`;
+}
+function iddsiDishOptions(selected) {
+  if (!state.iddsiData) return `<option value="">${esc(t('iddsi_not_set'))}</option>`;
+  const opt = (l) => `<option value="${l.level}"${selected === l.level ? ' selected' : ''}>IDDSI ${l.level} — ${esc(state.lang === 'es' ? l.es : l.en)}</option>`;
+  return `<option value=""${selected == null ? ' selected' : ''}>${esc(t('iddsi_not_set'))}</option><optgroup label="Food">${(state.iddsiData.food_levels || []).map(opt).join('')}</optgroup><optgroup label="Drinks">${(state.iddsiData.drink_levels || []).map(opt).join('')}</optgroup>`;
+}
+// Phase 2 (RD-152): the full resident profile — photo, apartment,
+// usual table + seat, diet summary with its reviewed state, mobility
+// needs, favorites, and the resident's real order history. Managers
+// edit mobility / usual table / usual seat here; dietary edits stay
+// in the dietary form.
+async function openProfile(residentId) {
+  const r = await api(`/residents/${residentId}`).catch(() => null);
+  if (!r) { toast('Resident not found.', 'error'); return; }
+  await ensureMenuAll();
+  await ensureIddsi();
+  const d = r.dietary;
+  const isMgr = state.me && state.me.role === 'manager';
+  const favNames = (r.favorites || []).map((f) => {
+    const m = (state.menuAll || []).find((x) => x.id === f.menu_item_id);
+    return m ? m.name : null;
+  }).filter(Boolean);
+  const dietHtml = !d
+    ? `<p><span class="badge caution">${esc(t('not_reviewed'))}</span></p>`
+    : `<p>${dietaryBadges(r)}</p>
+       <p class="muted">${esc(t('diet_type_label'))}: ${esc(d.diet_type || 'regular')} · ${esc(t('texture_label'))}: ${esc(d.texture || 'regular')}${d.liquid_thickness ? ` · ${esc(t('liquid_label'))}: ${esc(d.liquid_thickness)}` : ''}${d.fluid_limit ? ` · ${esc(t('fluid_label'))}: ${esc(d.fluid_limit)}` : ''}${d.dislikes ? ` · ${esc(t('dislikes_label'))}: ${esc(d.dislikes)}` : ''}${d.other_restrictions ? ` · ${esc(d.other_restrictions)}` : ''}</p>
+       <p class="muted">${d.reviewed_at ? `${esc(t('reviewed_by'))} ${esc(d.reviewed_by_name || '')} · ${esc(fmtDateTime(d.reviewed_at))}` : esc(t('not_reviewed'))}</p>`;
+  const hist = (r.order_history || []).length
+    ? r.order_history.map((h) => `<div class="result-row"><div><strong>${esc(fmtDateTime(h.sent_at))}</strong> · ${esc(h.meal_period || '')} · ${esc(h.status)}</div><div>${h.items.map((it) => `${esc(it.item_name)} ${levelChip(it.safety_level || 'green')}`).join('<br>')}</div></div>`).join('')
+    : `<p class="muted">${esc(t('no_orders_yet'))}</p>`;
+  const tables = isMgr ? await api('/tables').catch(() => []) : [];
+  openDialog({
+    title: `${t('profile')} — ${r.first_name} ${r.last_name}`,
+    wide: true,
+    bodyHtml: `
+      ${r.photo_data_url ? `<img class="profile-photo" src="${r.photo_data_url}" alt="${esc(t('photo_for'))} ${esc(r.first_name)} ${esc(r.last_name)}">` : ''}
+      <p><strong>Apt ${esc(r.apartment_number)}</strong>${r.usual_table_label ? ` · ${esc(t('usual_table_label'))}: ${esc(r.usual_table_label)}${r.usual_seat ? ` · ${esc(t('usual_seat_label'))} ${r.usual_seat}` : ''}` : ''}</p>
+      ${r.mobility_needs ? `<p><strong>${esc(t('mobility_label'))}:</strong> ${esc(r.mobility_needs)}</p>` : ''}
+      ${r.preference_notes ? `<p class="muted">Prefers: ${esc(r.preference_notes)}</p>` : ''}
+      ${r.care_notes ? `<p class="muted">${esc(r.care_notes)}</p>` : ''}
+      <h3>${esc(t('diet_summary'))}</h3>
+      ${dietHtml}
+      <h3>${esc(t('favorites_label'))}</h3>
+      <p>${favNames.length ? esc(favNames.join(' · ')) : `<span class="muted">—</span>`}</p>
+      ${isMgr ? `<h3>${esc(t('mobility_label'))} · ${esc(t('usual_table_label'))}</h3>
+      <div class="row"><label>${esc(t('mobility_label'))} <input id="pf-mobility" value="${esc(r.mobility_needs || '')}" placeholder="${esc(t('mobility_ph'))}"></label>
+      <label>${esc(t('usual_table_label'))} <select id="pf-table"><option value="">—</option>${tables.map((tb) => `<option value="${tb.id}"${r.usual_table_id === tb.id ? ' selected' : ''}>${esc(tb.label)}</option>`).join('')}</select></label>
+      <label>${esc(t('usual_seat_label'))} <input id="pf-seat" type="number" min="1" step="1" value="${r.usual_seat != null ? r.usual_seat : ''}"></label></div>
+      <button class="btn primary" id="pf-save" type="button">${esc(t('save'))}</button> <span id="pf-msg" class="muted" role="status"></span>` : ''}
+      <h3>${esc(t('order_history'))}</h3>
+      ${hist}`,
+    actions: [{ label: t('close') }],
+  });
+  if (isMgr) {
+    $('pf-save').addEventListener('click', async () => {
+      try {
+        await api(`/residents/${r.id}`, { method: 'PATCH', body: { mobility_needs: $('pf-mobility').value, usual_table_id: $('pf-table').value || null, usual_seat: $('pf-seat').value === '' ? null : Number($('pf-seat').value) } });
+        $('pf-msg').textContent = t('saved');
+        toast(t('saved'));
+      } catch (e) { $('pf-msg').textContent = e.message; }
+    });
+  }
+}
+function bindProfileButtons() {
+  document.querySelectorAll('[data-profile]').forEach((b) => {
+    if (b.dataset.boundProfile) return;
+    b.dataset.boundProfile = '1';
+    b.addEventListener('click', () => openProfile(b.dataset.profile));
+  });
+}
 
 // ---------------- Phase 1: in-app dialogs & toasts (RD-129) --------
 // Every interaction that used a browser dialog now goes through this
@@ -289,11 +404,19 @@ function celebrationBadges(r) {
   return out;
 }
 function dietaryBadges(r) {
-  if (!r.dietary) return '';
-  const d = r.dietary; let out = '';
+  // Phase 2 (RD-149): a resident with no dietary record — or one
+  // never reviewed — is "Not reviewed", never silently safe.
+  const d = r.dietary;
+  if (!d) return ` <span class="badge caution">${esc(t('not_reviewed'))}</span>`;
+  let out = '';
+  if (!d.reviewed_at) out += ` <span class="badge caution">${esc(t('not_reviewed'))}</span>`;
   if (d.allergies && d.allergies.length) out += ` <span class="badge allergy">⚠ Allergy: ${esc(d.allergies.join(', '))}</span>`;
   if (d.diet_type && d.diet_type !== 'regular') out += ` <span class="badge diet">${esc(d.diet_type)}</span>`;
   if (d.texture && d.texture !== 'regular') out += ` <span class="badge diet">${esc(d.texture)}</span>`;
+  const foodLabel = iddsiLabel('food', d.iddsi_food_level);
+  if (foodLabel) out += ` <span class="badge diet">${esc(foodLabel)}</span>`;
+  const drinkLabel = iddsiLabel('drink', d.iddsi_drink_level);
+  if (drinkLabel) out += ` <span class="badge diet">${esc(drinkLabel)}</span>`;
   if (d.alcohol_allowed === false) out += ' <span class="badge allergy">No alcohol</span>';
   return out;
 }
@@ -420,6 +543,9 @@ function showApp() {
   const kds86 = $('kds-86');
   if (kds86 && kds86.closest('.card')) kds86.closest('.card').hidden = isDemo;
   applyFeatures();
+  // Phase 2: the IDDSI scales + mappings feed the order screen's
+  // safety mirror — load them with the session.
+  ensureIddsi();
   showView(state.activeView && (ROLE_VIEWS[role] || []).includes(state.activeView) ? state.activeView : defaultViewFor(role));
   renderOwnerGuard();
 }
@@ -840,8 +966,28 @@ async function loadServerHome() {
   loadFloor();
   await loadP;
 }
+// Phase 2 (RD-153): a manager resolves a ticket's diet-change flags
+// with a typed reason (kept on the ticket record and the audit log).
+async function resolveDietAlert(orderId) {
+  const reason = await dlgPrompt({ title: t('diet_alert_banner'), label: t('resolve_reason_ph') });
+  if (!reason || !reason.trim()) return;
+  try {
+    await api(`/orders/${orderId}/diet-alert/resolve`, { method: 'POST', body: { reason: reason.trim() } });
+    toast(t('saved'));
+    loadServerHome(); loadKitchen();
+  } catch (e) { toast(e.message, 'error'); }
+}
+// Phase 2 (RD-154): kitchen confirms a ticket's allergy items.
+async function confirmAllergyItems(orderId) {
+  try {
+    await api(`/orders/${orderId}/allergy-confirm`, { method: 'POST' });
+    toast(t('saved'));
+    loadKitchen();
+  } catch (e) { toast(e.message, 'error'); }
+}
 function bindOrderCardActions(root) {
   if (!root) return;
+  root.querySelectorAll('[data-resolve-alert]').forEach((b) => b.addEventListener('click', () => resolveDietAlert(b.dataset.resolveAlert)));
   root.querySelectorAll('[data-serve]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.serve, 'served')));
   root.querySelectorAll('[data-deliver]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.deliver, b.dataset.to)));
   root.querySelectorAll('[data-checks]').forEach((b) => b.addEventListener('click', () => toggleChecks(b.dataset.checks)));
@@ -922,12 +1068,15 @@ function feedbackHtml(o) {
 }
 function orderCard(o) {
   const mins = Math.max(0, Math.round((Date.now() - new Date(o.sent_at)) / 60000));
-  const items = o.items.map((i) => `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' (HELD)' : ''}` : ''}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}`).join('<br>');
+  const items = o.items.map((i) => `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' (HELD)' : ''}` : ''}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}${i.safety_level && i.safety_level !== 'green' ? ` ${levelChip(i.safety_level)}` : ''}${i.diet_alert === 'blocked' ? ` <strong class="diet-alert-flag">⛔ ${esc(t('diet_alert_banner'))}</strong>` : ''}`).join('<br>');
   let actions = '';
   if (o.status === 'ready' && o.order_type !== 'in_room') actions = `<button class="btn primary small" data-serve="${o.id}">Mark served</button> `;
   if (o.status === 'ready' && o.order_type === 'in_room') actions = `<button class="btn primary small" data-deliver="${o.id}" data-to="out_for_delivery">Out for delivery</button> `;
   if (o.status === 'out_for_delivery') actions = `<button class="btn primary small" data-deliver="${o.id}" data-to="delivered">Mark delivered</button> `;
-  return `<div class="ticket ${o.age_band}"><strong>${esc(o.table_label || 'Table')}</strong> · ${esc(o.meal_period || '')}${o.order_type === 'in_room' ? ' · <span class="badge">In-room tray</span>' : ''} · <span class="status">${esc(o.status)}</span> · <span class="age">${mins} min</span><br>${items}<br>${actions}` +
+  // Phase 2 (RD-153): the diet-change alert rides on the server's
+  // card too, with the manager's resolve action.
+  const alertHtml = o.diet_alert ? `<div class="diet-alert-banner" role="alert">⛔ ${esc(t('diet_alert_banner'))}${state.me && state.me.role === 'manager' ? ` <button class="btn small danger" data-resolve-alert="${o.id}">${esc(t('resolve_flag'))}</button>` : ''}</div>` : '';
+  return `<div class="ticket ${o.age_band}"><strong>${esc(o.table_label || 'Table')}</strong> · ${esc(o.meal_period || '')}${o.order_type === 'in_room' ? ' · <span class="badge">In-room tray</span>' : ''} · <span class="status">${esc(o.status)}</span> · <span class="age">${mins} min</span>${alertHtml}<br>${items}<br>${actions}` +
     `<button class="btn small" data-checks="${o.id}">Split checks</button><div id="checks-${o.id}"></div>${feedbackHtml(o)}</div>`;
 }
 async function toggleChecks(orderId) {
@@ -961,8 +1110,9 @@ $('lookup-q').addEventListener('input', () => {
     const rows = await api(`/residents?q=${encodeURIComponent(q)}`).catch(() => []);
     await ensureMenuAll();
     $('lookup-results').innerHTML = rows.length ? rows.map((r) =>
-      residentCard(r, `<button class="btn small primary" data-start-table="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">Start a table</button>`)).join('')
+      residentCard(r, `<button class="btn small primary" data-start-table="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">Start a table</button><button class="btn small" data-profile="${r.id}">${esc(t('profile'))}</button>`)).join('')
       : ResiView.emptyState('🔎', 'No residents match that search', 'Try a first name, a last name, or an apartment number. If the person is new, a manager adds them under Residents first.', '');
+    bindProfileButtons();
     document.querySelectorAll('[data-start-table]').forEach((b) => b.addEventListener('click', () => {
       if (!state.seats.some((s) => s.resident_id === b.dataset.startTable)) {
         state.seats.push({ resident_id: b.dataset.startTable, label: b.dataset.name });
@@ -987,7 +1137,8 @@ $('seat-search').addEventListener('input', () => {
     const rows = await api(`/residents?q=${encodeURIComponent(q)}`).catch(() => []);
     await ensureMenuAll();
     $('seat-results').innerHTML = rows.map((r) =>
-      residentCard(r, `<button class="btn small primary" data-add-seat="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">Add seat</button>`)).join('');
+      residentCard(r, `<button class="btn small primary" data-add-seat="${r.id}" data-name="${esc(r.first_name)} ${esc(r.last_name)}">Add seat</button><button class="btn small" data-profile="${r.id}">${esc(t('profile'))}</button>`)).join('');
+    bindProfileButtons();
     document.querySelectorAll('[data-add-seat]').forEach((b) => b.addEventListener('click', () => {
       state.seats.push({ resident_id: b.dataset.addSeat, label: b.dataset.name });
       renderSeats();
@@ -1101,7 +1252,11 @@ function renderSeatRail() {
     const name = s.resident ? `${s.resident.first_name} ${s.resident.last_name}` : `${s.guest_label} (Guest)`;
     const d = s.resident && s.resident.dietary;
     const warn = d && ((d.allergies && d.allergies.length) || (d.diet_type && d.diet_type !== 'regular') || (d.texture && d.texture !== 'regular') || d.alcohol_allowed === false);
-    return `<button class="seat-btn ${s.id === activeId ? 'active' : ''}" data-seat-pick="${s.id}"><span class="sb-name">Seat ${s.seat_number} — ${esc(name)}${warn ? ' <span class="sb-warn" title="Dietary flags on file">⚠</span>' : ''}</span><span class="sb-count">${count}</span></button>`;
+    // Phase 2 (RD-149): a resident seat with no dietary record — or
+    // one never reviewed — is labeled "Not reviewed" right on the
+    // rail, never left looking safe.
+    const notReviewed = s.resident_id && (!d || !d.reviewed_at);
+    return `<button class="seat-btn ${s.id === activeId ? 'active' : ''}" data-seat-pick="${s.id}"><span class="sb-name">Seat ${s.seat_number} — ${esc(name)}${warn ? ' <span class="sb-warn" title="Dietary flags on file">⚠</span>' : ''}${notReviewed ? ` <span class="badge caution">${esc(t('not_reviewed'))}</span>` : ''}</span><span class="sb-count">${count}</span></button>`;
   }).join('');
   rail.querySelectorAll('[data-seat-pick]').forEach((b) => b.addEventListener('click', () => {
     $('order-seat').value = b.dataset.seatPick;
@@ -1112,7 +1267,11 @@ function renderSeatRail() {
 // conflict is unmissable *while the order is being built* — full-width,
 // plain words, item by item. It never blocks or allows anything: the
 // server-side hard stop at Send (with manager override) is unchanged.
-function cartConflicts() {
+// Phase 2 (RD-148/RD-155): the mirror is now the three-level
+// assessment — reds (blocked) and yellows (cautions: allowed, and
+// recorded on the order) are shown as separate, labeled groups so
+// staff see the same levels the server will return.
+function cartAssessments() {
   if (!state.party) return [];
   const out = [];
   for (const c of state.cart) {
@@ -1120,27 +1279,35 @@ function cartConflicts() {
     const item = state.menu.find((m) => m.id === c.menu_item_id);
     if (!seat || !item) continue;
     const dietary = seat.resident_id ? (seat.resident && seat.resident.dietary) : null;
-    const conflicts = ResiView.checkConflicts(dietary, item, state.settings || {});
-    if (conflicts.length) out.push({ seat_number: seat.seat_number, who: seat.resident ? `${seat.resident.first_name} ${seat.resident.last_name}` : (seat.guest_label || 'Guest'), conflicts });
+    const result = ResiView.assessItem(dietary, item, state.settings || {}, { mappings: state.iddsiMappings, guest: !seat.resident_id });
+    if (result.level !== 'green') {
+      out.push({ seat_id: c.seat_id, menu_item_id: c.menu_item_id, seat_number: seat.seat_number, who: seat.resident ? `${seat.resident.first_name} ${seat.resident.last_name}` : (seat.guest_label || 'Guest'), level: result.level, conflicts: result.conflicts });
+    }
   }
   return out;
 }
 function renderConflictBanner() {
   const banner = $('conflict-banner');
   if (!banner) return;
-  const blocked = cartConflicts();
-  if (!blocked.length) { banner.hidden = true; banner.innerHTML = ''; return; }
+  const assessed = cartAssessments();
+  const reds = assessed.filter((a) => a.level === 'red');
+  const yellows = assessed.filter((a) => a.level === 'yellow');
+  if (!assessed.length) { banner.hidden = true; banner.innerHTML = ''; return; }
   banner.hidden = false;
-  banner.innerHTML = `<strong>⛔ Dietary conflict — read before sending</strong><ul>` +
-    blocked.map((b) => b.conflicts.map((c) => `<li>Seat ${b.seat_number} (${esc(b.who)}): ${esc(c.detail)}</li>`).join('')).join('') +
-    `</ul><span>Sending will stop and ask for a manager, exactly as it does today — or remove the item now.</span>`;
+  const lines = (list) => `<ul>` + list.map((b) => b.conflicts.map((c) => `<li>Seat ${b.seat_number} (${esc(b.who)}): ${esc(c.detail)}</li>`).join('')).join('') + `</ul>`;
+  banner.innerHTML =
+    (reds.length ? `<strong>⛔ ${esc(t('blocked_heading'))}</strong>${lines(reds)}<span>Sending will stop and ask for a manager — or remove the item now.</span>` : '')
+    + (yellows.length ? `<strong>⚠ ${esc(t('cautions_heading'))}</strong>${lines(yellows)}` : '');
 }
 function renderReview() {
   const seatLabel = (id) => { const s = state.party.seats.find((x) => x.id === id); return s ? `Seat ${s.seat_number}` : 'Seat'; };
+  const assessments = cartAssessments();
   $('order-review').innerHTML = state.cart.length ? state.cart.map((c, i) => {
     const item = state.menu.find((m) => m.id === c.menu_item_id);
     const price = item ? money((item.price_cents || 0) * (c.quantity || 1)) : '';
-    return `<div class="ticket-line"><span class="tl-main"><span class="tl-seat">${seatLabel(c.seat_id)}</span> · ${esc(c.item_name)} ×${c.quantity}${c.course > 1 ? ` · course ${c.course} (held)` : ''}<br><span class="muted">${price}</span></span><span><button class="btn small" data-note="${i}">Note</button> <button class="btn small" data-del="${i}">Remove</button></span></div>`;
+    // Phase 2 (RD-155): each review line carries its safety level.
+    const a = assessments.find((x) => x.seat_id === c.seat_id && x.menu_item_id === c.menu_item_id);
+    return `<div class="ticket-line"><span class="tl-main"><span class="tl-seat">${seatLabel(c.seat_id)}</span> · ${esc(c.item_name)} ×${c.quantity}${c.course > 1 ? ` · course ${c.course} (held)` : ''} ${levelChip(a ? a.level : 'green')}<br><span class="muted">${price}</span></span><span><button class="btn small" data-note="${i}">Note</button> <button class="btn small" data-del="${i}">Remove</button></span></div>`;
   }).join('')
     : '<p class="muted">Nothing added yet. Tap menu items to build the order.</p>';
   const totalCents = state.cart.reduce((a, c) => { const item = state.menu.find((m) => m.id === c.menu_item_id); return a + (item ? (item.price_cents || 0) * (c.quantity || 1) : 0); }, 0);
@@ -1207,15 +1374,24 @@ $('order-send').addEventListener('click', async () => {
   // confirms — an order still counts only on that confirmation.
   setBusy(btn, true, state.lang === 'es' ? 'Enviando…' : 'Sending…');
   try {
-    await sendOrder(null);
+    const sent = await sendOrder(null);
     toast(t('order_sent'));
+    // Phase 2 (RD-150): cautions never block, but they ARE recorded —
+    // say so, with the first reason, so the server knows what the
+    // kitchen will see on the order.
+    if (sent.cautions && sent.cautions.length) {
+      const first = sent.cautions[0];
+      toast(`${t('cautions_recorded')} ${first.item_name} — ${first.conflicts[0] ? first.conflicts[0].detail : ''}`, 'info', 7000);
+    }
     state.cart = []; state.party = null; state.seats = [];
     $('order-card').hidden = true; renderSeats();
     document.querySelector('[data-tab="home"]').click(); loadServerHome();
   } catch (e) {
     if (e.status === 422 && e.data.blocked) {
       state.lastBlocked = e.data.blocked;
-      $('override-detail').innerHTML = e.data.blocked.map((b) => `<p><strong>Seat ${b.seat_number} — ${esc(b.item_name)}</strong><br>${b.conflicts.map((c) => esc(c.detail)).join('<br>')}</p>`).join('');
+      $('override-detail').innerHTML = e.data.blocked.map((b) => `<p><strong>Seat ${b.seat_number} — ${esc(b.item_name)}</strong><br>${b.conflicts.map((c) => esc(c.detail)).join('<br>')}</p>`).join('')
+        + ((e.data.cautions || []).length ? `<p><strong>⚠ ${esc(t('cautions_heading'))}</strong><br>${e.data.cautions.map((c) => `${esc(c.item_name)}: ${c.conflicts.map((x) => esc(x.detail)).join(' ')}`).join('<br>')}</p>` : '');
+      $('override-reason').value = '';
       $('override-modal').hidden = false;
     } else { $('order-error').textContent = e.message; }
   } finally { setBusy(btn, false); }
@@ -1224,9 +1400,13 @@ $('override-cancel').addEventListener('click', () => { $('override-modal').hidde
 $('override-confirm').addEventListener('click', async () => {
   const btn = $('override-confirm');
   $('override-error').textContent = '';
+  // Phase 2 (RD-151): no reason, no override — the reason is typed
+  // here and kept in the permanent override log.
+  const reason = $('override-reason').value.trim();
+  if (!reason) { $('override-error').textContent = t('override_reason_required'); $('override-reason').focus(); return; }
   setBusy(btn, true, 'Sending…');
   try {
-    await sendOrder({ login_name: $('override-login').value.trim(), password: $('override-pass').value });
+    await sendOrder({ login_name: $('override-login').value.trim(), password: $('override-pass').value, reason });
     $('override-modal').hidden = true;
     toast(t('override_sent'));
     state.cart = []; state.party = null; state.seats = [];
@@ -1264,16 +1444,28 @@ async function loadKitchen() {
       const allergy = i.resident_allergies && i.resident_allergies.length && i.allergen_tags.some((a) => i.resident_allergies.includes(a))
         ? ' <span class="badge allergy">⚠ ALLERGY ITEM</span>' : '';
       const station = !onlyStation && i.station && i.station !== 'kitchen' ? ` <span class="badge station st-${esc(i.station)}">${esc(i.station)}</span>` : '';
-      return `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${station}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' <span class="badge allergy">HELD — do not fire yet</span>' : ''}` : ''}${allergy}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}${i.dietary_override ? ' <span class="badge allergy">Manager override</span>' : ''}`;
+      // Phase 2 (RD-153): a diet-changed, now-blocked item is flagged
+      // on its own line, in words the line cannot miss.
+      const dietFlag = i.diet_alert === 'blocked' ? ` <span class="badge allergy">⛔ ${esc(t('diet_alert_banner'))}</span>` : '';
+      return `Seat ${i.seat_number} (${esc(i.resident_name || i.guest_label || 'Guest')}): ${i.quantity}× ${esc(i.item_name)}${station}${i.course > 1 ? ` · course ${i.course}${i.course_status === 'held' ? ' <span class="badge allergy">HELD — do not fire yet</span>' : ''}` : ''}${allergy}${dietFlag}${i.modifiers ? ` — ${esc(i.modifiers)}` : ''}${i.special_instructions ? ` — “${esc(i.special_instructions)}”` : ''}${i.dietary_override ? ' <span class="badge allergy">Manager override</span>' : ''}`;
     }).join('<br>');
     const heldCourses = [...new Set(o.items.filter((i) => i.course_status === 'held').map((i) => i.course))];
     const next = o.status === 'sent' ? 'preparing' : o.status === 'preparing' ? 'ready' : null;
+    // Phase 2 (RD-153/RD-154): ticket-level safety actions — the
+    // diet-change banner with the manager's resolve, and the allergy
+    // confirmation the ready transition now requires.
+    const alertHtml = withActions && o.diet_alert ? `<div class="diet-alert-banner" role="alert">⛔ ${esc(t('diet_alert_banner'))}${state.me && state.me.role === 'manager' ? ` <button class="btn small danger" data-resolve-alert="${o.id}">${esc(t('resolve_flag'))}</button>` : ''}</div>` : '';
+    const allergyHtml = withActions && o.has_allergy_items
+      ? (o.allergy_confirmed
+        ? `<div class="allergy-confirmed">✓ ${esc(t('allergy_confirmed_by'))} ${esc(o.allergy_confirmed_by_name || '')}</div>`
+        : `<div class="allergy-confirm-row"><button class="btn small danger" data-allergy-confirm="${o.id}">⚠ ${esc(t('allergy_confirm'))}</button></div>`)
+      : '';
     const actions = withActions ? (next ? `<button class="btn primary small" data-adv="${o.id}:${next}">Mark ${next}</button> ` : '') +
       heldCourses.map((c) => `<button class="btn small" data-fire="${o.id}:${c}">Fire course ${c}</button> `).join('') +
       (feat('printed_tickets') ? `<button class="btn small" data-print="${o.id}">${icon('print')} Print ticket</button> ` : '') +
       `<button class="btn small" data-cancel="${o.id}">Cancel</button>` : '';
     return `<div class="ticket ${o.age_band}"><div class="t-head"><span class="t-table">${esc(o.table_label || 'Table')}</span><span class="age">${mins} min</span><span class="status">${esc(o.status)}</span></div>` +
-      `<div class="muted">Server ${esc(o.server_name || '')}${o.order_type === 'in_room' ? ' · <span class="badge">In-room tray</span>' : ''}</div><div class="t-items">${items}</div>${actions}</div>`;
+      `<div class="muted">Server ${esc(o.server_name || '')}${o.order_type === 'in_room' ? ' · <span class="badge">In-room tray</span>' : ''}</div>${alertHtml}${allergyHtml}<div class="t-items">${items}</div>${actions}</div>`;
   };
   if (!tickets.length) {
     $('kds-tickets').innerHTML = ResiView.emptyState('🍳', 'The kitchen is clear', 'No open tickets right now. The moment a server sends an order, its ticket lands here — oldest first, with allergen flags and course holds.', '');
@@ -1290,6 +1482,8 @@ async function loadKitchen() {
       l.list.map((o) => { const first = !acted.has(o.id); acted.add(o.id); return kdsTicket(o, l.st, first); }).join('') + '</section>').join('')}</div>`;
   }
   document.querySelectorAll('[data-adv]').forEach((b) => b.addEventListener('click', () => { const [id, to] = b.dataset.adv.split(':'); advanceStatus(id, to); }));
+  document.querySelectorAll('[data-resolve-alert]').forEach((b) => b.addEventListener('click', () => resolveDietAlert(b.dataset.resolveAlert)));
+  document.querySelectorAll('[data-allergy-confirm]').forEach((b) => b.addEventListener('click', () => confirmAllergyItems(b.dataset.allergyConfirm)));
   document.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', () => advanceStatus(b.dataset.cancel, 'cancelled')));
   document.querySelectorAll('[data-fire]').forEach((b) => b.addEventListener('click', async () => {
     const [id, course] = b.dataset.fire.split(':');
@@ -1620,6 +1814,7 @@ const TEXTURES = ['regular', 'mechanical soft', 'pureed'];
 const LIQUID_LEVELS = [['', 'Not set'], ['thin', 'Thin — IDDSI 0'], ['slightly thick', 'Slightly thick — IDDSI 1'], ['mildly thick', 'Mildly thick — IDDSI 2'], ['moderately thick', 'Moderately thick — IDDSI 3'], ['extremely thick', 'Extremely thick — IDDSI 4']];
 async function openDietaryForm(residentId) {
   await ensureAllergens();
+  await ensureIddsi();
   const r = await api(`/residents/${residentId}`).catch(() => null);
   if (!r) { toast('Resident not found.', 'error'); return; }
   const d = r.dietary || {};
@@ -1631,7 +1826,12 @@ async function openDietaryForm(residentId) {
   const updatedLine = d.updated_at
     ? `<p class="muted">${esc(t('last_updated'))} ${esc(fmtDateTime(d.updated_at))}${d.updated_by_name ? ` ${esc(t('by_label'))} ${esc(d.updated_by_name)}` : ''}</p>`
     : '<p class="muted">No dietary record on file yet.</p>';
-  const bodyHtml = `${updatedLine}
+  // Phase 2 (RD-149): the reviewed state, in words — and the plain
+  // statement that saving this form is the review.
+  const reviewedLine = d.reviewed_at
+    ? `<p class="muted">${esc(t('reviewed_by'))} ${esc(d.reviewed_by_name || '')} · ${esc(fmtDateTime(d.reviewed_at))}</p>`
+    : `<p><span class="badge caution">${esc(t('not_reviewed'))}</span></p>`;
+  const bodyHtml = `${updatedLine}${reviewedLine}
     <h3>${esc(t('allergies_label'))}</h3>
     ${allergenChecklistHtml('df', selected, true)}
     ${legacy.length ? `<h3>${esc(t('needs_review'))}</h3>` + legacy.map((tag) => `<div class="review-tag"><strong>${esc(tag)}</strong> — ${esc(t('needs_review'))}
@@ -1643,11 +1843,14 @@ async function openDietaryForm(residentId) {
       </select></label></div>`).join('') : ''}
     <label>${esc(t('diet_type_label'))} <select id="df-diet">${DIET_TYPES.map((x) => `<option value="${x}" ${d.diet_type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
     <label>${esc(t('texture_label'))} <select id="df-texture">${TEXTURES.map((x) => `<option value="${x}" ${d.texture === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+    <label>${esc(t('iddsi_food_label'))} <select id="df-iddsi-food">${iddsiOptions('food', d.iddsi_food_level != null ? d.iddsi_food_level : null)}</select></label>
     <label>${esc(t('liquid_label'))} <select id="df-liquid">${LIQUID_LEVELS.map(([v, label]) => `<option value="${v}" ${d.liquid_thickness === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+    <label>${esc(t('iddsi_drink_label'))} <select id="df-iddsi-drink">${iddsiOptions('drink', d.iddsi_drink_level != null ? d.iddsi_drink_level : null)}</select></label>
     <label>${esc(t('fluid_label'))} <input id="df-fluid" value="${esc(d.fluid_limit || '')}" placeholder="${esc(t('fluid_ph'))}"></label>
     <label>${esc(t('dislikes_label'))} <input id="df-dislikes" value="${esc(d.dislikes || '')}"></label>
     <label>${esc(t('notes_label'))} <textarea id="df-notes" rows="2">${esc(d.other_restrictions || '')}</textarea></label>
     <label style="font-weight:400"><input type="checkbox" id="df-alcohol" style="width:auto" ${d.alcohol_allowed === false ? '' : 'checked'}> ${esc(t('alcohol_label'))}</label>
+    <p class="muted">${esc(t('saving_reviews'))}</p>
     <p id="df-error" class="error" role="alert"></p>`;
   const dlgPromise = openDialog({
     title: `${t('dietary_title')} — ${r.first_name} ${r.last_name}`,
@@ -1674,6 +1877,8 @@ async function openDietaryForm(residentId) {
             liquid_thickness: card.querySelector('#df-liquid').value, fluid_limit: card.querySelector('#df-fluid').value,
             dislikes: card.querySelector('#df-dislikes').value, other_restrictions: card.querySelector('#df-notes').value,
             alcohol_allowed: card.querySelector('#df-alcohol').checked,
+            iddsi_food_level: card.querySelector('#df-iddsi-food').value === '' ? null : Number(card.querySelector('#df-iddsi-food').value),
+            iddsi_drink_level: card.querySelector('#df-iddsi-drink').value === '' ? null : Number(card.querySelector('#df-iddsi-drink').value),
           },
         });
         toast(t('saved'));
@@ -1723,13 +1928,14 @@ async function loadManagerResidents() {
   await ensureAllergens();
   $('mtab-residents').innerHTML = `<h2>Residents</h2>` +
     (rows.length ? '' : ResiView.emptyState('👥', 'No residents yet', 'Residents are the heart of ResiDine — every order, dietary record, and meal plan hangs off a resident profile. Add the first resident with the form below, or load the demo data from the Home tab to explore with a fictional dining room first.', '')) +
-    rows.map((r) => residentCard(r, `<button class="btn small" data-diet="${r.id}">Edit dietary</button><button class="btn small" data-photo="${r.id}">${r.has_photo ? 'Replace photo' : 'Add photo'}</button>${r.has_photo ? `<button class="btn small" data-photo-remove="${r.id}">Remove photo</button>` : ''}`)).join('') +
+    rows.map((r) => residentCard(r, `<button class="btn small" data-profile="${r.id}">${esc(t('profile'))}</button><button class="btn small" data-diet="${r.id}">Edit dietary</button><button class="btn small" data-photo="${r.id}">${r.has_photo ? 'Replace photo' : 'Add photo'}</button>${r.has_photo ? `<button class="btn small" data-photo-remove="${r.id}">Remove photo</button>` : ''}`)).join('') +
     `<h3>Add resident</h3><div class="row"><label>First name <input id="nr-first" placeholder="First name"></label><label>Last name <input id="nr-last" placeholder="Last name"></label><label>Apartment # <input id="nr-apt" placeholder="Apartment #"></label></div>
-     <div class="row"><label>Preference notes (optional) <input id="nr-pref" placeholder="Preference notes (optional)"></label><label>Birth date <input id="nr-birth" type="date" aria-label="Birth date"></label></div>
+     <div class="row"><label>Preference notes (optional) <input id="nr-pref" placeholder="Preference notes (optional)"></label><label>${esc(t('mobility_label'))} <input id="nr-mobility" placeholder="${esc(t('mobility_ph'))}"></label><label>Birth date <input id="nr-birth" type="date" aria-label="Birth date"></label></div>
      <button class="btn primary" id="nr-add">Add resident</button> <span id="nr-msg" class="muted"></span>`;
+  bindProfileButtons();
   $('nr-add').addEventListener('click', async () => {
     try {
-      await api('/residents', { method: 'POST', body: { first_name: $('nr-first').value, last_name: $('nr-last').value, apartment_number: $('nr-apt').value, preference_notes: $('nr-pref').value, birth_date: $('nr-birth').value || null } });
+      await api('/residents', { method: 'POST', body: { first_name: $('nr-first').value, last_name: $('nr-last').value, apartment_number: $('nr-apt').value, preference_notes: $('nr-pref').value, mobility_needs: $('nr-mobility').value, birth_date: $('nr-birth').value || null } });
       loadManagerResidents();
     } catch (e) { $('nr-msg').textContent = e.message; }
   });
@@ -1747,15 +1953,16 @@ async function loadManagerResidents() {
 async function loadManagerMenu() {
   const items = await api('/menu').catch(() => []);
   await ensureAllergens();
+  await ensureIddsi();
   const periods = ['breakfast', 'lunch', 'dinner'].filter((p) => items.some((i) => i.meal_period === p));
   const otherPeriods = [...new Set(items.map((i) => i.meal_period))].filter((p) => !periods.includes(p));
   const groupHtml = (p) => `<h3 class="menu-group-head">${esc(p)}</h3><div class="menu-admin-grid">` +
-    items.filter((i) => i.meal_period === p).map((i) => `<div class="menu-admin-card ${i.is_86d ? 'is86' : ''}">${miArt(i.category)}<div class="ma-main"><div class="ma-name">${esc(i.name)} · ${money(i.price_cents)}</div><div class="ma-meta">${esc(i.category)} · station ${esc(i.station || 'kitchen')} · ${i.plan_eligible === false ? 'not plan-eligible' : `plan ${i.plan_cost_units != null ? i.plan_cost_units : 1} unit(s)`}${i.allergen_tags.length ? `<br>Contains: ${esc(i.allergen_tags.join(', '))}` : ''}</div></div><button class="btn small" data-m86="${i.id}:${i.is_86d ? '0' : '1'}">${i.is_86d ? 'Un-86' : '86 it'}</button></div>`).join('') + '</div>';
+    items.filter((i) => i.meal_period === p).map((i) => `<div class="menu-admin-card ${i.is_86d ? 'is86' : ''}">${miArt(i.category)}<div class="ma-main"><div class="ma-name">${esc(i.name)} · ${money(i.price_cents)}</div><div class="ma-meta">${esc(i.category)} · station ${esc(i.station || 'kitchen')} · ${i.plan_eligible === false ? 'not plan-eligible' : `plan ${i.plan_cost_units != null ? i.plan_cost_units : 1} unit(s)`}${i.iddsi_level != null ? ` · ${esc(iddsiLabel(['beverage', 'alcohol'].includes(String(i.category).toLowerCase()) ? 'drink' : 'food', i.iddsi_level))}` : ''}${i.allergen_tags.length ? `<br>Contains: ${esc(i.allergen_tags.join(', '))}` : ''}</div></div><button class="btn small" data-m86="${i.id}:${i.is_86d ? '0' : '1'}">${i.is_86d ? 'Un-86' : '86 it'}</button></div>`).join('') + '</div>';
   $('mtab-menu').innerHTML = `<h2>Menu</h2>` + (items.length ? [...periods, ...otherPeriods].map(groupHtml).join('') : ResiView.emptyState('🍽️', 'The menu is empty', 'Nothing can be ordered until dishes exist. Add the first dish with the form below — name, meal, category, allergen tags, and price — and it appears on order entry, the kitchen screen, and the family menu right away.', '')) +
     `<h3>Add menu item</h3><div class="row"><label>Name <input id="nm-name" placeholder="Name"></label><label>Meal period <select id="nm-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select></label><label>Category <select id="nm-cat"><option>entrée</option><option>starter</option><option>side</option><option>beverage</option><option>alcohol</option><option>dessert</option></select></label></div>
      <h4>${esc(t('allergies_label'))}</h4>
      <div id="nm-checklist">${allergenChecklistHtml('nm', [], false)}</div>
-     <div class="row"><label>Nutrition flags <input id="nm-flags" placeholder="Nutrition flags: high-sugar, high-sodium…"></label><label>Texture <select id="nm-texture"><option>regular</option><option>mechanical soft</option><option>pureed</option></select></label></div>
+     <div class="row"><label>Nutrition flags <input id="nm-flags" placeholder="Nutrition flags: high-sugar, high-sodium…"></label><label>Texture <select id="nm-texture"><option>regular</option><option>mechanical soft</option><option>pureed</option></select></label><label>${esc(t('iddsi_dish_label'))} <select id="nm-iddsi">${iddsiDishOptions(null)}</select></label></div>
      <div class="row"><label>${esc(t('price_dollars'))} <input id="nm-price" type="number" min="0" step="0.01" placeholder="8.50"></label><label>Plan cost (units) <input id="nm-plancost" type="number" min="0" step="1" placeholder="Plan cost (units, e.g. 1)"></label><label>Station <select id="nm-station"><option>kitchen</option><option>grill</option><option>salad</option><option>bar</option><option>dessert</option></select></label></div>
      <div class="row"><label>Calories (facility-entered) <input id="nm-cal" type="number" min="0" placeholder="Calories (facility-entered)"></label><label>Sodium mg (facility-entered) <input id="nm-sodium" type="number" min="0" placeholder="Sodium mg (facility-entered)"></label><label>Sugar g (facility-entered) <input id="nm-sugar" type="number" min="0" placeholder="Sugar g (facility-entered)"></label><label>Protein g (facility-entered) <input id="nm-protein" type="number" min="0" placeholder="Protein g (facility-entered)"></label></div>
      <label style="font-weight:400"><input type="checkbox" id="nm-eligible" style="width:auto" checked> Eligible under meal plans</label>
@@ -1769,7 +1976,7 @@ async function loadManagerMenu() {
       if ($('nm-sugar').value) nutrition.sugar_g = Number($('nm-sugar').value);
       if ($('nm-protein').value) nutrition.protein_g = Number($('nm-protein').value);
       // Phase 1 (RD-141): the form takes dollars; storage stays cents.
-      await api('/menu', { method: 'POST', body: { name: $('nm-name').value, meal_period: $('nm-period').value, category: $('nm-cat').value, allergen_tags: readAllergenChecklist($('mtab-menu')).tokens, nutrition_flags: $('nm-flags').value.split(',').map((s) => s.trim()).filter(Boolean), texture: $('nm-texture').value, price_cents: ResiView.dollarsToCents($('nm-price').value), plan_cost_units: $('nm-plancost').value === '' ? 1 : Number($('nm-plancost').value), station: $('nm-station').value, nutrition, plan_eligible: $('nm-eligible').checked } });
+      await api('/menu', { method: 'POST', body: { name: $('nm-name').value, meal_period: $('nm-period').value, category: $('nm-cat').value, allergen_tags: readAllergenChecklist($('mtab-menu')).tokens, nutrition_flags: $('nm-flags').value.split(',').map((s) => s.trim()).filter(Boolean), texture: $('nm-texture').value, iddsi_level: $('nm-iddsi').value === '' ? null : Number($('nm-iddsi').value), price_cents: ResiView.dollarsToCents($('nm-price').value), plan_cost_units: $('nm-plancost').value === '' ? 1 : Number($('nm-plancost').value), station: $('nm-station').value, nutrition, plan_eligible: $('nm-eligible').checked } });
       loadManagerMenu();
     } catch (e) { $('nm-msg').textContent = e.message; }
   });
@@ -1894,6 +2101,7 @@ async function loadReports() {
     <h3>Orders by server</h3><p class="kv">${kv(rep.by_server)}</p>
     <h3>Items by resident</h3><p class="kv">${kv(rep.by_resident)}</p>
     <h3>Dietary override log</h3><p class="kv">${rep.dietary_overrides.length ? rep.dietary_overrides.map((o) => `${esc(o.at)} — ${esc(o.detail)}`).join('\n') : 'No overrides today.'}</p>
+    <div id="override-log-box"><p class="muted">${esc(t('loading'))}</p></div>
     <h3>⚠ ${esc(t('missed_heading'))} — dinner</h3><p class="kv">${rep.missed_meal_check && !rep.missed_meal_check.cutoff_passed
       ? `${esc(t('missed_notyet'))} (${esc(rep.missed_meal_check.cutoff)} · ${esc(rep.missed_meal_check.timezone)})`
       : (rep.missed_meals && rep.missed_meals.length ? rep.missed_meals.map((m) => `${esc(m.name)} (Apt ${esc(m.apartment_number)}) — no dinner order yet; please check on them.`).join('\n') : 'Every resident has a dinner order.')}</p>
@@ -1907,6 +2115,7 @@ async function loadReports() {
     $('integrations-box').innerHTML = '<h3>Integrations</h3>' + data.integrations.map((i) =>
       `<div class="result-row"><div><strong>${esc(i.name)}</strong> — ${i.status === 'available' ? '<span class="badge">Available</span>' : '<span class="badge allergy">Not connected</span>'}<br><span class="muted">${esc(i.detail)}</span></div></div>`).join('');
   }).catch(() => { $('integrations-box').innerHTML = ''; });
+  loadOverrideLog();
   loadProductionSheet();
   loadFeedbackReport();
   loadStatements();
@@ -1950,6 +2159,21 @@ async function loadProductionSheet() {
     w.document.write(`<!DOCTYPE html><html><head><title>Production sheet — ${esc(lastData.meal_period)} ${esc(lastData.date)}</title><style>${css}</style></head><body><h1>Production sheet — ${esc(lastData.meal_period)}, ${esc(lastData.date)}</h1><p class="meta">Pre-orders counted: ${esc(lastData.sources.preorders)} (${lastData.preorder_count}). Orders counted: ${esc(lastData.sources.orders)} (${lastData.order_count}).</p>${sections}<p><strong>Total to produce: ${lastData.totals.total_qty}</strong> (${lastData.totals.preorder_qty} pre-order + ${lastData.totals.order_qty} sent orders)</p><p class="foot">Printed from ResiDine. Counts reflect the moment this sheet was built; the kitchen display remains the live record.</p><script>window.onload=()=>window.print()<\/script></body></html>`);
     w.document.close();
   });
+}
+
+// Phase 2 (RD-151): the PERMANENT override log in Reports —
+// manager-only on the server; if the read is refused (e.g. a demo
+// session somehow lands here), the section simply does not render.
+async function loadOverrideLog() {
+  const box = $('override-log-box');
+  if (!box) return;
+  const rows = await api('/reports/overrides').catch(() => null);
+  if (!rows) { box.innerHTML = ''; return; }
+  box.innerHTML = `<h3>${esc(t('override_log_title'))}</h3><p class="muted">${esc(t('override_log_note'))}</p>` +
+    (rows.length
+      ? `<table class="grid"><tr><th>${esc(t('col_when'))}</th><th>${esc(t('col_who'))}</th><th>${esc(t('col_asked'))}</th><th>${esc(t('col_resident'))}</th><th>${esc(t('col_dish'))}</th><th>${esc(t('col_reason'))}</th></tr>` +
+        rows.map((r) => `<tr><td>${esc(fmtDateTime(r.created_at))}</td><td>${esc(r.override_by_name || '')}</td><td>${esc(r.requested_by_name || '')}</td><td>${esc(r.resident_name || '')}</td><td>${esc(r.item_name || '')}</td><td>${esc(r.reason || '')}</td></tr>`).join('') + '</table>'
+      : `<p class="muted">${esc(t('no_overrides'))}</p>`);
 }
 
 // Wave 9: resident feedback report — averages and recent comments by
@@ -2111,6 +2335,9 @@ async function loadSettingsTab() {
     <div id="set-tables"><p class="muted">${esc(t('loading'))}</p></div>
     <p><button class="btn" id="set-table-add">${esc(t('add_table'))}</button></p>
     <div id="set-allergen-review"></div>
+    <h3>${esc(t('iddsi_mapping_title'))}</h3>
+    <p class="muted">${esc(t('iddsi_mapping_body'))}</p>
+    <div id="set-iddsi"><p class="muted">${esc(t('loading'))}</p></div>
     <h3>${esc(t('smtp_title'))}</h3>
     ${s.mail_configured
       ? '<p class="muted">Email sending is configured. Staff who forget a password can reset it from the sign-in screen with a code sent to the email on their account.</p>'
@@ -2131,6 +2358,34 @@ async function loadSettingsTab() {
   $('set-table-add').addEventListener('click', () => openTableForm(null));
   loadTablesManager();
   loadAllergenReview();
+  loadIddsiMapping();
+}
+
+// Phase 2 (RD-147): the IDDSI mapping screen — every legacy texture
+// and liquid-thickness value in use, with a level dropdown per
+// value. Nothing is pre-filled by the app: a value shows a level
+// only after a manager assigns one here.
+async function loadIddsiMapping() {
+  const box = $('set-iddsi');
+  if (!box) return;
+  const data = await ensureIddsi(true);
+  if (!data) { box.innerHTML = ''; return; }
+  const rowHtml = (kind) => (r) => `<div class="result-row"><div><strong>${esc(r.legacy_value)}</strong> <span class="muted">(${r.uses} in use)</span>${r.iddsi_level == null ? ` <span class="badge caution">${esc(t('needs_mapping'))}</span>` : ''}</div>
+    <label>${esc(t('col_level'))} <select data-iddsi-map="${kind}:${esc(r.legacy_value)}">${iddsiOptions(kind === 'liquid' ? 'drink' : 'food', r.iddsi_level)}</select></label></div>`;
+  box.innerHTML =
+    `<h4>${esc(t('texture_label'))}</h4>` + ((data.food || []).length ? data.food.map(rowHtml('food')).join('') : `<p class="muted">${esc(t('unmapped'))}</p>`) +
+    `<h4>${esc(t('liquid_label'))}</h4>` + ((data.liquid || []).length ? data.liquid.map(rowHtml('liquid')).join('') : `<p class="muted">${esc(t('unmapped'))}</p>`) +
+    `<span id="iddsi-msg" class="muted" role="status"></span>`;
+  box.querySelectorAll('[data-iddsi-map]').forEach((sel) => sel.addEventListener('change', async () => {
+    const [kind, ...rest] = sel.dataset.iddsiMap.split(':');
+    const legacyValue = rest.join(':');
+    try {
+      await api('/iddsi/mappings', { method: 'PUT', body: { kind, legacy_value: legacyValue, iddsi_level: sel.value === '' ? null : Number(sel.value) } });
+      $('iddsi-msg').textContent = t('mapping_saved');
+      state.iddsiData = null;
+      await ensureIddsi(true);
+    } catch (e) { $('iddsi-msg').textContent = e.message; }
+  }));
 }
 
 // ---------------- Family menu (public, Wave 5) ----------------
@@ -2224,8 +2479,13 @@ async function loadPoMenu() {
 }
 $('po-period').addEventListener('change', () => { if (state.poResident) loadPoMenu(); });
 function renderPoReview() {
-  $('po-review').innerHTML = state.poCart.length ? state.poCart.map((c, i) =>
-    `<div class="seat-chip"><span>${esc(c.item_name)} ×${c.quantity}</span><button class="btn small" data-po-del="${i}">Remove</button></div>`).join('')
+  $('po-review').innerHTML = state.poCart.length ? state.poCart.map((c, i) => {
+    // Phase 2 (RD-155): pre-order lines carry the same safety level
+    // the server will return (mirror only — the server decides).
+    const item = (state.poMenu || []).find((m) => m.id === c.menu_item_id);
+    const a = item && state.poResident ? ResiView.assessItem(state.poResident.dietary || null, item, state.settings || {}, { mappings: state.iddsiMappings }) : null;
+    return `<div class="seat-chip"><span>${esc(c.item_name)} ×${c.quantity} ${a ? levelChip(a.level) : ''}</span><button class="btn small" data-po-del="${i}">Remove</button></div>`;
+  }).join('')
     : '<p class="muted">Nothing added yet.</p>';
   document.querySelectorAll('[data-po-del]').forEach((b) => b.addEventListener('click', () => { state.poCart.splice(Number(b.dataset.poDel), 1); renderPoReview(); }));
 }
@@ -2239,6 +2499,9 @@ async function savePreorder(submit) {
     if (submit) await api(`/preorders/${pre.id}/submit`, { method: 'POST' });
     state.poCart = []; $('po-builder').hidden = true;
     toast(submit ? 'Pre-order saved and sent for manager review.' : 'Pre-order saved (still open — submit it when ready).');
+    if (pre.cautions && pre.cautions.length) {
+      toast(`${t('cautions_recorded')} ${pre.cautions[0].item_name} — ${pre.cautions[0].conflicts[0] ? pre.cautions[0].conflicts[0].detail : ''}`, 'info', 7000);
+    }
     loadPreorderList();
   } catch (e) {
     if (e.status === 422 && e.data.blocked) {

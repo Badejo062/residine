@@ -19,7 +19,7 @@
 // dead-page incident is retired (the incident is closed and its root
 // cause is pinned by the Wave 14 shared-scope tests); this worker's
 // self-healing behavior is unchanged.
-const CACHE = 'residine-shell-v17';
+const CACHE = 'residine-shell-v18';
 const SHELL = ['/', '/styles.css', '/app.js', '/viewkit.js', '/manifest.json', '/board.html', '/board.js'];
 
 self.addEventListener('install', (e) => {

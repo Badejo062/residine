@@ -152,6 +152,89 @@ function checkConflicts(dietary, item, settings) {
   return conflicts;
 }
 
+// Phase 2 (RD-148): three-level mirror of lib/dietary.assessItem —
+// green / yellow / red with severity-tagged conflicts, so the order
+// screen shows the same level the server will return. Warnings
+// only, never enforcement: the server assessment is the final word.
+// ctx: { mappings: { food: {value: level}, liquid: {value: level} },
+//        guest: boolean } — mappings are plain objects here (the
+// server module accepts Maps or objects interchangeably).
+const DRINK_CATEGORIES_MIRROR = ['beverage', 'alcohol'];
+function normVal(v) { return String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' '); }
+function mapLookup(map, key) {
+  if (!map || !key) return null;
+  if (typeof map.get === 'function') { const v = map.get(key); return v === undefined ? null : v; }
+  return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
+}
+function assessItem(dietary, item, settings, ctx = {}) {
+  const conflicts = [];
+  const red = (type, detail) => conflicts.push({ type, severity: 'red', detail });
+  const yellow = (type, detail) => conflicts.push({ type, severity: 'yellow', detail });
+  const guest = !!ctx.guest;
+  const maps = ctx.mappings || {};
+  const d = dietary || {};
+  const kind = DRINK_CATEGORIES_MIRROR.includes(String(item.category || '').toLowerCase()) ? 'drink' : 'food';
+  const isAlcohol = String(item.category || '').toLowerCase() === 'alcohol';
+  const finishMirror = (reviewed) => ({
+    level: conflicts.some((c) => c.severity === 'red') ? 'red' : conflicts.length ? 'yellow' : 'green',
+    reviewed, conflicts,
+  });
+  if (isAlcohol && settings && settings.alcohol_enabled === false) {
+    red('facility-policy', 'Alcohol service is disabled by facility policy.');
+  }
+  if (guest) return finishMirror(true);
+  const reviewed = Boolean(dietary && dietary.reviewed_at);
+  const allergyTokens = new Set((d.allergies || []).map(allergenMatchToken));
+  for (const allergen of (item.allergen_tags || []).map((a) => String(a).toLowerCase())) {
+    if (allergyTokens.has(allergenMatchToken(allergen))) red('allergen', `${item.name} contains ${allergen}, which is a recorded allergy for this resident.`);
+  }
+  const dietType = String(d.diet_type || 'regular').toLowerCase();
+  for (const flag of item.nutrition_flags || []) {
+    if ((DIET_CONFLICTS[dietType] || []).includes(flag)) red('diet', `${item.name} is flagged ${flag}, which conflicts with this resident's ${dietType} diet.`);
+  }
+  const intOrNull = (v) => (Number.isInteger(v) ? v : null);
+  if (kind === 'food') {
+    if (textureLevel(item.texture) > textureLevel(d.texture)) {
+      red('texture', `${item.name} is served ${item.texture || 'regular'} texture, but this resident's texture is ${d.texture || 'regular'}.`);
+    }
+    const resLevel = intOrNull(d.iddsi_food_level) !== null ? d.iddsi_food_level : mapLookup(maps.food, normVal(d.texture || ''));
+    const dishLevel = intOrNull(item.iddsi_level) !== null ? item.iddsi_level : mapLookup(maps.food, normVal(item.texture || ''));
+    if (resLevel !== null && dishLevel !== null) {
+      if (dishLevel > resLevel) red('iddsi-texture', `${item.name} is IDDSI food level ${dishLevel}, but this resident's prescribed food level is ${resLevel} — the dish is harder than the resident can safely manage.`);
+    } else if (dietary) {
+      const missing = [];
+      if (resLevel === null) missing.push(`the resident's texture "${d.texture || 'regular'}"`);
+      if (dishLevel === null) missing.push(`the dish's texture "${item.texture || 'regular'}"`);
+      yellow('texture-unmapped', `Texture not yet mapped to IDDSI: ${missing.join(' and ')} ${missing.length > 1 ? 'have' : 'has'} not been confirmed by a manager, so this item's texture safety is a caution, not a confirmed safe.`);
+    }
+  } else {
+    const resDrink = intOrNull(d.iddsi_drink_level) !== null ? d.iddsi_drink_level
+      : (d.liquid_thickness ? mapLookup(maps.liquid, normVal(d.liquid_thickness)) : null);
+    const hasDrinkNeed = intOrNull(d.iddsi_drink_level) !== null || Boolean(d.liquid_thickness);
+    if (hasDrinkNeed) {
+      const dishDrink = intOrNull(item.iddsi_level);
+      if (resDrink !== null && dishDrink !== null) {
+        if (dishDrink !== resDrink) red('iddsi-drink', `${item.name} is IDDSI drink level ${dishDrink}, but this resident's prescribed drink level is ${resDrink} — the thickness is wrong for this resident.`);
+      } else {
+        const missing = [];
+        if (resDrink === null) missing.push(`the resident's liquid thickness "${d.liquid_thickness}" has not been mapped to an IDDSI drink level`);
+        if (dishDrink === null) missing.push(`${item.name} has no IDDSI drink level recorded`);
+        yellow('liquid-unmapped', `Drink thickness not confirmed: ${missing.join(' and ')}.`);
+      }
+    }
+    if (d.fluid_limit) yellow('fluid-limit', `This resident has a fluid limit (${d.fluid_limit}) — mind the amount of ${item.name} served.`);
+  }
+  if (isAlcohol && d.alcohol_allowed === false) {
+    red('alcohol-restricted', 'This resident is flagged as not permitted alcohol (facility record).');
+  }
+  if (!reviewed) {
+    yellow('not-reviewed', dietary
+      ? "This resident's dietary record has not been reviewed yet — allergen safety is unknown, not confirmed safe."
+      : 'This resident has no dietary record on file — dietary safety has not been reviewed, so allergen safety is unknown, not confirmed safe.');
+  }
+  return finishMirror(reviewed);
+}
+
 // ---------------- Manager charts (CSS-only, from real counts) ----------------
 const STATUS_META = {
   sent: { label: 'Sent', color: '#b26a00' },
@@ -207,6 +290,6 @@ function centsToDollars(cents) {
   return ((Number(cents) || 0) / 100).toFixed(2);
 }
 
-const viewkitApi = { initials, avatarColor, AVATAR_COLORS, FLOOR_STATES, floorStates, floorGridHtml, floorListHtml, checkConflicts, allergenMatchToken, dollarsToCents, centsToDollars, STATUS_META, donutCss, barRowsHtml, emptyState };
+const viewkitApi = { initials, avatarColor, AVATAR_COLORS, FLOOR_STATES, floorStates, floorGridHtml, floorListHtml, checkConflicts, assessItem, allergenMatchToken, dollarsToCents, centsToDollars, STATUS_META, donutCss, barRowsHtml, emptyState };
 if (typeof module !== 'undefined' && module.exports) module.exports = viewkitApi;
 if (typeof window !== 'undefined') window.ResiView = viewkitApi;

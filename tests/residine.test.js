@@ -232,7 +232,8 @@ describe('api', () => {
     const party = await buildParty(ava, [{ seat_number: 1, resident_id: 'res-walter' }]);
     const body = { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-shrimp' }] };
     assert.equal((await call('POST', '/orders', { cookie: ava, body })).status, 422); // shellfish allergy
-    const ok = await call('POST', '/orders', { cookie: ava, body: { ...body, override: { login_name: 'manager', password: 'demo-manager' } } });
+    // Phase 2 (RD-151): an override now also requires a typed reason.
+    const ok = await call('POST', '/orders', { cookie: ava, body: { ...body, override: { login_name: 'manager', password: 'demo-manager', reason: 'Family confirmed the dish was prepared shellfish-free for this service.' } } });
     assert.equal(ok.status, 201, JSON.stringify(ok.body));
     assert.equal(ok.body.items[0].dietary_override, true);
     const audit = await call('GET', '/audit', { cookie: mgr });
@@ -494,7 +495,8 @@ describe('api waves 2-6', () => {
     const blocked = await call('POST', '/orders', { cookie: ava, body });
     assert.equal(blocked.status, 422);
     assert.equal(blocked.body.blocked[0].conflicts[0].type, 'plan-ineligible');
-    const ok = await call('POST', '/orders', { cookie: ava, body: { ...body, override: { login_name: 'manager', password: 'demo-manager' } } });
+    // Phase 2 (RD-151): an override now also requires a typed reason.
+    const ok = await call('POST', '/orders', { cookie: ava, body: { ...body, override: { login_name: 'manager', password: 'demo-manager', reason: 'Resident asked for the wine with family present; plan settled at the desk.' } } });
     assert.equal(ok.status, 201, JSON.stringify(ok.body));
   });
 
@@ -1660,7 +1662,10 @@ describe('Wave 11 store-call budgets', () => {
     const res = await pcall('POST', '/orders', { cookie: avaCookie, body: sendBody(party2) });
     assert.equal(res.status, 201, JSON.stringify(res.body));
     assert.equal(res.body.status, 'sent');
-    assert.ok(store.counts.total <= 23, `send used ${store.counts.total} store calls (budget 23, was 32)`);
+    // Phase 2: budget 23 → 25 for two named new reads — the IDDSI
+    // mappings list inside the safety evaluation (RD-147) and the
+    // allergy-confirmation read in the order bundle (RD-154).
+    assert.ok(store.counts.total <= 25, `send used ${store.counts.total} store calls (budget 25, was 32)`);
   });
 
   test('GET /orders?scope=floor is batched, not one bundle per order', async () => {
@@ -1853,7 +1858,8 @@ describe('Wave 13 self-healing worker + Wave 16 beacon retirement (source-level)
   });
 
   test('service worker deletes every cache on install before precaching', () => {
-    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v17';"), 'the cache name is residine-shell-v17');
+    // Phase 2: the shell bumped v17 → v18 with the Phase 2 client.
+    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v18';"), 'the cache name is residine-shell-v18');
     const installAt = swSrc.indexOf("addEventListener('install'");
     const deleteAllAt = swSrc.indexOf('keys.map((k) => caches.delete(k))', installAt);
     const precacheAt = swSrc.indexOf('c.addAll(SHELL)', installAt);
@@ -2721,5 +2727,403 @@ describe('Phase 1 — client sources (RD-129/132/135/137/138/139/142/143/144/145
     assert.ok(appSrc.includes('smtp_step1') && appSrc.includes('SMTP_USER'), 'the SMTP setup steps are written out (RD-134)');
     assert.ok(appSrc.includes('data-legacy-tag'), 'legacy allergen tags resolve by hand in the form (RD-128)');
     assert.ok(!appSrc.includes('photo-row-'), 'the inline photo row is gone — the dialog replaced it (RD-143)');
+  });
+});
+
+// ---------- Phase 2: three-level safety engine (RD-148) ----------
+describe('Phase 2 — three-level engine (unit, RD-148)', () => {
+  const settings = { alcohol_enabled: true };
+  const reviewed = { reviewed_at: '2027-01-02T00:00:00.000Z', reviewed_by: 'staff-manager' };
+  test('reviewed resident + structured-safe dish = green', () => {
+    const r = dietary.assessItem({ ...reviewed, allergies: ['peanuts'], diet_type: 'regular', texture: 'regular', iddsi_food_level: 7 },
+      { name: 'Soup', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'starter', iddsi_level: 7 }, settings, {});
+    assert.equal(r.level, 'green');
+    assert.equal(r.conflicts.length, 0);
+  });
+  test('allergen match = red, first conflict is the allergen', () => {
+    const r = dietary.assessItem({ ...reviewed, allergies: ['peanuts'], diet_type: 'regular', texture: 'regular' },
+      { name: 'Peanut Noodle Bowl', allergen_tags: ['peanuts'], nutrition_flags: [], texture: 'regular', category: 'entrée' }, settings, {});
+    assert.equal(r.level, 'red');
+    assert.equal(r.conflicts[0].type, 'allergen');
+    assert.equal(r.conflicts[0].severity, 'red');
+  });
+  test('no dietary record = yellow "not reviewed", never green', () => {
+    const r = dietary.assessItem(null, { name: 'Garden Salad', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'entrée' }, settings, {});
+    assert.equal(r.level, 'yellow');
+    assert.ok(r.conflicts.some((c) => c.type === 'not-reviewed' && c.severity === 'yellow'));
+  });
+  test('a record never reviewed = yellow even for an otherwise-safe dish', () => {
+    const r = dietary.assessItem({ allergies: [], diet_type: 'regular', texture: 'regular', iddsi_food_level: 7 },
+      { name: 'Soup', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'starter', iddsi_level: 7 }, settings, {});
+    assert.equal(r.level, 'yellow');
+    assert.ok(r.conflicts.some((c) => c.type === 'not-reviewed'));
+  });
+  test('unmapped legacy texture = yellow; the manager mapping turns it green', () => {
+    const dish = { name: 'Soft Eggs', allergen_tags: [], nutrition_flags: [], texture: 'mechanical soft', category: 'entrée' };
+    const diet = { ...reviewed, allergies: [], diet_type: 'regular', texture: 'mechanical soft' };
+    const unmapped = dietary.assessItem(diet, dish, settings, {});
+    assert.equal(unmapped.level, 'yellow');
+    assert.ok(unmapped.conflicts.some((c) => c.type === 'texture-unmapped'));
+    const mapped = dietary.assessItem(diet, dish, settings, { mappings: { food: new Map([['mechanical soft', 6]]), liquid: new Map() } });
+    assert.equal(mapped.level, 'green');
+  });
+  test('IDDSI food: dish harder than the resident level = red; equal = green', () => {
+    const diet = { ...reviewed, allergies: [], diet_type: 'regular', texture: 'pureed', iddsi_food_level: 4 };
+    const hard = dietary.assessItem(diet, { name: 'Toast', allergen_tags: [], nutrition_flags: [], texture: 'pureed', category: 'side', iddsi_level: 7 }, settings, {});
+    assert.equal(hard.level, 'red');
+    assert.ok(hard.conflicts.some((c) => c.type === 'iddsi-texture' && c.severity === 'red'));
+    const equal = dietary.assessItem(diet, { name: 'Purée', allergen_tags: [], nutrition_flags: [], texture: 'pureed', category: 'side', iddsi_level: 4 }, settings, {});
+    assert.equal(equal.level, 'green');
+  });
+  test('IDDSI drink: wrong thickness = red; unconfirmed thickness = yellow', () => {
+    const diet = { ...reviewed, allergies: [], diet_type: 'regular', texture: 'regular', iddsi_drink_level: 2 };
+    const wrong = dietary.assessItem(diet, { name: 'Water', allergen_tags: [], nutrition_flags: [], texture: '', category: 'beverage', iddsi_level: 0 }, settings, {});
+    assert.equal(wrong.level, 'red');
+    assert.ok(wrong.conflicts.some((c) => c.type === 'iddsi-drink'));
+    const legacy = { ...reviewed, allergies: [], diet_type: 'regular', texture: 'regular', liquid_thickness: 'nectar thick' };
+    const unconfirmed = dietary.assessItem(legacy, { name: 'Juice', allergen_tags: [], nutrition_flags: [], texture: '', category: 'beverage' }, settings, {});
+    assert.equal(unconfirmed.level, 'yellow');
+    assert.ok(unconfirmed.conflicts.some((c) => c.type === 'liquid-unmapped'));
+  });
+  test('fluid limit + a drink = yellow caution', () => {
+    const r = dietary.assessItem({ ...reviewed, allergies: [], diet_type: 'regular', texture: 'regular', fluid_limit: '1500 ml per day', iddsi_food_level: 7 },
+      { name: 'Coffee', allergen_tags: [], nutrition_flags: [], texture: '', category: 'beverage' }, settings, {});
+    assert.equal(r.level, 'yellow');
+    assert.ok(r.conflicts.some((c) => c.type === 'fluid-limit'));
+  });
+  test('guest seats: only the facility policy applies', () => {
+    const wine = { name: 'Wine', allergen_tags: [], nutrition_flags: [], texture: '', category: 'alcohol' };
+    assert.equal(dietary.assessItem(null, wine, { alcohol_enabled: false }, { guest: true }).level, 'red');
+    assert.equal(dietary.assessItem(null, wine, settings, { guest: true }).level, 'green');
+  });
+  test('viewkit mirror agrees on green / red / not-reviewed', () => {
+    const viewkit = require('../public/viewkit.js');
+    const dish = { name: 'Soup', allergen_tags: [], nutrition_flags: [], texture: 'regular', category: 'starter', iddsi_level: 7 };
+    assert.equal(viewkit.assessItem({ ...reviewed, allergies: [], texture: 'regular', iddsi_food_level: 7 }, dish, settings, {}).level, 'green');
+    assert.equal(viewkit.assessItem(null, dish, settings, {}).level, 'yellow');
+    assert.equal(viewkit.assessItem({ ...reviewed, allergies: ['peanuts'], texture: 'regular' }, { ...dish, allergen_tags: ['peanuts'] }, settings, {}).level, 'red');
+    // checkConflicts keeps its red-only contract (RD-148).
+    assert.equal(viewkit.checkConflicts({ allergies: [], texture: 'regular' }, dish, settings).length, 0);
+  });
+});
+
+// ---------- Phase 2: IDDSI mapping API (RD-147) ----------
+describe('Phase 2 — IDDSI mappings API (RD-147)', () => {
+  test('values in use are listed unmapped; only a manager assigns a level', async () => {
+    const ava = await login('ava', 'demo-server');
+    const mgr = await login('manager', 'demo-manager');
+    const list = await call('GET', '/iddsi/mappings', { cookie: ava });
+    assert.equal(list.status, 200);
+    assert.ok(list.body.food_levels.some((l) => l.level === 4 && l.en === 'Puréed'));
+    assert.ok(list.body.drink_levels.some((l) => l.level === 0));
+    const regular = list.body.food.find((r) => r.legacy_value === 'regular');
+    assert.ok(regular, 'the in-use texture "regular" is listed');
+    assert.equal(regular.iddsi_level, null, 'nothing is auto-mapped');
+    assert.equal((await call('PUT', '/iddsi/mappings', { cookie: ava, body: { kind: 'food', legacy_value: 'regular', iddsi_level: 7 } })).status, 403, 'servers cannot map');
+    assert.equal((await call('PUT', '/iddsi/mappings', { cookie: mgr, body: { kind: 'food', legacy_value: 'regular', iddsi_level: 2 } })).status, 400, 'food levels are 3–7');
+    const set = await call('PUT', '/iddsi/mappings', { cookie: mgr, body: { kind: 'food', legacy_value: 'zzz-test-texture', iddsi_level: 5 } });
+    assert.equal(set.status, 200, JSON.stringify(set.body));
+    const after = await call('GET', '/iddsi/mappings', { cookie: mgr });
+    assert.equal(after.body.food.find((r) => r.legacy_value === 'zzz-test-texture'), undefined, 'a value not in use is not listed as in use');
+    const unset = await call('PUT', '/iddsi/mappings', { cookie: mgr, body: { kind: 'food', legacy_value: 'zzz-test-texture', iddsi_level: null } });
+    assert.equal(unset.status, 200);
+    assert.equal(unset.body.iddsi_level, null, 'unmapping returns the value to "needs mapping"');
+  });
+  test('menu IDDSI level is validated per category (RD-147)', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const badFood = await call('POST', '/menu', { cookie: mgr, body: { name: 'P2 Bad Level Dish', meal_period: 'lunch', category: 'entrée', iddsi_level: 2 } });
+    assert.equal(badFood.status, 400, 'a dish cannot take a drink-scale level');
+    const goodDrink = await call('POST', '/menu', { cookie: mgr, body: { name: 'P2 Thickened Juice', meal_period: 'lunch', category: 'beverage', iddsi_level: 2 } });
+    assert.equal(goodDrink.status, 201);
+    assert.equal(goodDrink.body.iddsi_level, 2);
+    const patched = await call('PATCH', `/menu/${goodDrink.body.id}`, { cookie: mgr, body: { iddsi_level: 6 } });
+    assert.equal(patched.status, 400, 'a drink cannot be patched to a food-scale level');
+  });
+});
+
+// ---------- Phase 2: reviewed marker + full profile (RD-149/RD-152) ----------
+describe('Phase 2 — reviewed marker + full profile (RD-149/RD-152)', () => {
+  test('saving the dietary form marks it reviewed; the profile carries history', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const resident = await call('POST', '/residents', { cookie: mgr, body: { first_name: 'Phase', last_name: 'Two', apartment_number: 'P2-1', mobility_needs: 'Walker' } });
+    assert.equal(resident.status, 201);
+    assert.equal(resident.body.mobility_needs, 'Walker');
+    const before = await call('GET', `/residents/${resident.body.id}`, { cookie: mgr });
+    assert.equal(before.body.dietary, null, 'no record yet — the profile shows Not reviewed');
+    const saved = await call('PUT', `/residents/${resident.body.id}/dietary`, { cookie: mgr, body: { allergies: ['peanuts'], allergy_details: [{ allergen: 'peanuts', severity: 'severe' }], diet_type: 'regular', texture: 'regular', iddsi_food_level: 7, alcohol_allowed: true } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.ok(saved.body.reviewed_at, 'the save set reviewed_at');
+    assert.equal(saved.body.reviewed_by, saved.body.updated_by);
+    const profile = await call('GET', `/residents/${resident.body.id}`, { cookie: ava });
+    assert.equal(profile.status, 200, 'staff roles read the profile');
+    assert.equal(profile.body.dietary.reviewed_by_name, 'Demo Manager');
+    // Usual table + seat, validated.
+    const table = await call('POST', '/tables', { cookie: mgr, body: { label: 'P2 Table', seats: 4 } });
+    assert.equal((await call('PATCH', `/residents/${resident.body.id}`, { cookie: mgr, body: { usual_table_id: 'no-such-table' } })).status, 400);
+    assert.equal((await call('PATCH', `/residents/${resident.body.id}`, { cookie: mgr, body: { usual_seat: 0 } })).status, 400);
+    const patched = await call('PATCH', `/residents/${resident.body.id}`, { cookie: mgr, body: { usual_table_id: table.body.id, usual_seat: 2, mobility_needs: 'Wheelchair' } });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.body.usual_table_label, 'P2 Table');
+    assert.equal(patched.body.mobility_needs, 'Wheelchair');
+    // A real order lands in the profile's order history, with its level.
+    const party = await call('POST', '/parties', { cookie: ava, body: { table_id: table.body.id, meal_period: 'lunch', seats: [{ seat_number: 1, resident_id: resident.body.id }] } });
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.body.id, items: [{ seat_id: party.body.seats[0].id, menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    const after = await call('GET', `/residents/${resident.body.id}`, { cookie: mgr });
+    assert.equal(after.body.order_history.length, 1);
+    assert.equal(after.body.order_history[0].items[0].item_name, 'Garden Salad');
+    assert.equal(after.body.order_history[0].items[0].safety_level, 'yellow', 'unmapped "regular" texture — a recorded caution, honestly not green');
+  });
+});
+
+// ---------- Phase 2: cautions on every path + override log (RD-150/RD-151) ----------
+describe('Phase 2 — cautions recorded + permanent override log (RD-150/RD-151)', () => {
+  async function buildPartyP2(cookie, seats, period = 'lunch') {
+    const res = await call('POST', '/parties', { cookie, body: { table_id: 'tbl-2', meal_period: period, seats } });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return res.body;
+  }
+  test('a resident with NO dietary record orders with the caution recorded (order + kiosk)', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const kiosk = await login('kiosk', 'demo-kiosk');
+    const resident = await call('POST', '/residents', { cookie: mgr, body: { first_name: 'No', last_name: 'Record', apartment_number: 'P2-2' } });
+    const party = await buildPartyP2(ava, [{ seat_number: 1, resident_id: resident.body.id }]);
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.cautions.length, 1);
+    assert.ok(order.body.cautions[0].conflicts.some((c) => c.type === 'not-reviewed'));
+    assert.equal(order.body.items[0].safety_level, 'yellow');
+    assert.ok(order.body.items[0].safety_notes.some((c) => c.type === 'not-reviewed'), 'the caution and its reason are recorded on the order item');
+    const self = await call('POST', '/self-orders', { cookie: kiosk, body: { resident_id: resident.body.id, meal_period: 'lunch', mode: 'kiosk', items: [{ menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(self.status, 201, JSON.stringify(self.body));
+    assert.equal(self.body.items[0].safety_level, 'yellow', 'the kiosk path records the same caution');
+  });
+  test('override without a reason is refused (400); with a reason it lands in the permanent log', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const party = await buildPartyP2(ava, [{ seat_number: 1, resident_id: 'res-margaret' }]);
+    const body = { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: 'mi-peanut-noodles' }] };
+    assert.equal((await call('POST', '/orders', { cookie: ava, body })).status, 422, 'peanut dish is red for Margaret');
+    const noReason = await call('POST', '/orders', { cookie: ava, body: { ...body, override: { login_name: 'manager', password: 'demo-manager' } } });
+    assert.equal(noReason.status, 400, 'a valid manager without a reason is refused, not waved through');
+    assert.match(noReason.body.error, /needs a reason/);
+    const ok = await call('POST', '/orders', { cookie: ava, body: { ...body, override: { login_name: 'manager', password: 'demo-manager', reason: 'Kitchen confirmed a peanut-free preparation for this service.' } } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    assert.equal(ok.body.items[0].safety_level, 'red');
+    assert.equal(ok.body.items[0].dietary_override, true);
+    assert.match(ok.body.items[0].override_reason, /peanut-free/);
+    const log = await call('GET', '/reports/overrides', { cookie: mgr });
+    assert.equal(log.status, 200);
+    const row = log.body.find((r) => r.order_id === ok.body.id);
+    assert.ok(row, 'the override is in the permanent log');
+    assert.equal(row.resident_name, 'Margaret Ellis');
+    assert.equal(row.item_name, 'Peanut Noodle Bowl');
+    assert.equal(row.original_level, 'red');
+    assert.equal(row.override_by_name, 'Demo Manager');
+    assert.equal(row.requested_by_name, 'Ava (Demo Server)');
+    assert.match(row.reason, /peanut-free/);
+    assert.equal((await call('GET', '/reports/overrides', { cookie: ava })).status, 403, 'servers cannot read the log');
+    assert.equal((await call('DELETE', '/reports/overrides', { cookie: mgr })).status, 404, 'there is no route that deletes the log');
+    // The demo visitor cannot see override details anywhere.
+    const demoAcct = await call('POST', '/staff/demo-account', { cookie: mgr, body: {} });
+    const demo = await login('demo', demoAcct.body.password);
+    assert.equal((await call('GET', '/reports/overrides', { cookie: demo })).status, 403, 'the log is not visible to the demo visitor');
+    const demoSummary = await call('GET', '/reports/summary', { cookie: demo });
+    assert.equal(demoSummary.status, 200);
+    assert.deepEqual(demoSummary.body.dietary_overrides, [], 'the summary withholds override details from demo');
+  });
+  test('pre-order submit re-checks: a diet change after creation blocks the submit (RD-150)', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const resident = await call('POST', '/residents', { cookie: mgr, body: { first_name: 'Pre', last_name: 'Order', apartment_number: 'P2-3' } });
+    await call('PUT', `/residents/${resident.body.id}/dietary`, { cookie: mgr, body: { allergies: [], diet_type: 'regular', texture: 'regular', alcohol_allowed: true } });
+    const pre = await call('POST', '/preorders', { cookie: ava, body: { resident_id: resident.body.id, service_date: '2027-01-05', meal_period: 'lunch', items: [{ menu_item_id: 'mi-peanut-noodles' }] } });
+    assert.equal(pre.status, 201, JSON.stringify(pre.body));
+    // The diet changes after the pre-order was created.
+    await call('PUT', `/residents/${resident.body.id}/dietary`, { cookie: mgr, body: { allergies: ['peanuts'], diet_type: 'regular', texture: 'regular', alcohol_allowed: true } });
+    const submit = await call('POST', `/preorders/${pre.body.id}/submit`, { cookie: ava, body: {} });
+    assert.equal(submit.status, 422, 'submit re-checks and refuses the now-blocked item');
+    const submitOv = await call('POST', `/preorders/${pre.body.id}/submit`, { cookie: ava, body: { override: { login_name: 'manager', password: 'demo-manager' } } });
+    assert.equal(submitOv.status, 400, 'even at submit, an override needs a reason');
+    const submitOk = await call('POST', `/preorders/${pre.body.id}/submit`, { cookie: ava, body: { override: { login_name: 'manager', password: 'demo-manager', reason: 'Family brings the resident’s own safe noodles; kitchen confirmed.' } } });
+    assert.equal(submitOk.status, 200, JSON.stringify(submitOk.body));
+    assert.equal(submitOk.body.status, 'pending_review');
+    const log = await call('GET', '/reports/overrides', { cookie: mgr });
+    assert.ok(log.body.some((r) => r.preorder_id === pre.body.id), 'the submit override is in the permanent log against the pre-order');
+  });
+});
+
+// ---------- Phase 2: diet-change alert + allergy confirmation (RD-153/RD-154) ----------
+describe('Phase 2 — diet change during an open order + kitchen allergy confirmation (RD-153/RD-154)', () => {
+  test('a mid-order diet change flags the ticket; ready is refused until resolved and confirmed', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const resident = await call('POST', '/residents', { cookie: mgr, body: { first_name: 'Mid', last_name: 'Order', apartment_number: 'P2-4' } });
+    await call('PUT', `/residents/${resident.body.id}/dietary`, { cookie: mgr, body: { allergies: [], diet_type: 'regular', texture: 'regular', alcohol_allowed: true } });
+    const party = await call('POST', '/parties', { cookie: ava, body: { table_id: 'tbl-2', meal_period: 'dinner', seats: [{ seat_number: 1, resident_id: resident.body.id }] } });
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.body.id, items: [{ seat_id: party.body.seats[0].id, menu_item_id: 'mi-shrimp' }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.diet_alert, false);
+    // The diet changes while the ticket is open: shellfish is now an allergy.
+    await call('PUT', `/residents/${resident.body.id}/dietary`, { cookie: mgr, body: { allergies: ['shellfish'], diet_type: 'regular', texture: 'regular', alcohol_allowed: true } });
+    const kview = await call('GET', '/orders?scope=kitchen', { cookie: kitchen });
+    const ticket = kview.body.find((o) => o.id === order.body.id);
+    assert.ok(ticket, 'kitchen still sees the ticket');
+    assert.equal(ticket.diet_alert, true, 'the ticket carries the diet-change alert');
+    assert.equal(ticket.items[0].diet_alert, 'blocked', 'the item is flagged do-not-serve');
+    assert.equal(ticket.has_allergy_items, true, 'the shrimp is now an allergy item too');
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'preparing' } })).status, 200);
+    const readyBlocked = await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } });
+    assert.equal(readyBlocked.status, 409, 'ready is refused while the flag stands');
+    assert.match(readyBlocked.body.error, /diet changed/);
+    assert.equal((await call('POST', `/orders/${order.body.id}/diet-alert/resolve`, { cookie: ava, body: { reason: 'x' } })).status, 403, 'servers cannot resolve flags');
+    assert.equal((await call('POST', `/orders/${order.body.id}/diet-alert/resolve`, { cookie: mgr, body: {} })).status, 400, 'resolving needs a reason');
+    const resolved = await call('POST', `/orders/${order.body.id}/diet-alert/resolve`, { cookie: mgr, body: { reason: 'Kitchen discarded the shrimp and replated a safe dish.' } });
+    assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
+    assert.equal(resolved.body.diet_alert, false);
+    assert.equal(resolved.body.items[0].diet_alert, 'resolved');
+    // Now the allergy gate: the (replated) ticket still carries an
+    // allergy item on paper, so ready waits for kitchen confirmation.
+    const ready2 = await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } });
+    assert.equal(ready2.status, 409);
+    assert.match(ready2.body.error, /allergy items/);
+    assert.equal((await call('POST', `/orders/${order.body.id}/allergy-confirm`, { cookie: ava })).status, 403, 'servers cannot confirm for the kitchen');
+    const confirmed = await call('POST', `/orders/${order.body.id}/allergy-confirm`, { cookie: kitchen });
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    assert.equal(confirmed.body.allergy_confirmed, true);
+    assert.equal(confirmed.body.allergy_confirmed_by_name, 'Demo Kitchen');
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } })).status, 200, 'after confirmation the ticket can go ready');
+  });
+  test('an overridden allergy dish still needs kitchen confirmation before ready (RD-154)', async () => {
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const party = await call('POST', '/parties', { cookie: ava, body: { table_id: 'tbl-2', meal_period: 'lunch', seats: [{ seat_number: 1, resident_id: 'res-margaret' }] } });
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.body.id, items: [{ seat_id: party.body.seats[0].id, menu_item_id: 'mi-peanut-noodles' }], override: { login_name: 'manager', password: 'demo-manager', reason: 'Verified peanut-free batch for this service.' } } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.has_allergy_items, true, 'an overridden allergy dish is still an allergy item');
+    assert.equal(order.body.allergy_confirmed, false);
+    await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'preparing' } });
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } })).status, 409);
+    await call('POST', `/orders/${order.body.id}/allergy-confirm`, { cookie: kitchen });
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } })).status, 200);
+  });
+});
+
+// ---------- Phase 2: acceptance script (owner's, extended — RD-156) ----------
+describe('Phase 2 — acceptance script (RD-156)', () => {
+  test('peanut-allergy resident: green path end-to-end; red on every path; IDDSI levels; demo read-only', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    const kiosk = await login('kiosk', 'demo-kiosk');
+    // A table and a resident whose peanut allergy (severe) a manager
+    // enters and thereby reviews.
+    const table = await call('POST', '/tables', { cookie: mgr, body: { label: 'P2 Acceptance', seats: 4 } });
+    assert.equal(table.status, 201);
+    const resident = await call('POST', '/residents', { cookie: mgr, body: { first_name: 'Accept', last_name: 'PhaseTwo', apartment_number: 'P2-A' } });
+    assert.equal(resident.status, 201);
+    const diet = await call('PUT', `/residents/${resident.body.id}/dietary`, { cookie: mgr, body: { allergies: ['peanuts'], allergy_details: [{ allergen: 'peanuts', severity: 'severe' }], diet_type: 'regular', texture: 'regular', iddsi_food_level: 7, alcohol_allowed: true } });
+    assert.equal(diet.status, 200);
+    assert.ok(diet.body.reviewed_at, 'the record is reviewed');
+    const safeDish = await call('POST', '/menu', { cookie: mgr, body: { name: 'P2 Safe Soup', meal_period: 'lunch', category: 'starter', allergen_tags: [], texture: 'regular', iddsi_level: 7 } });
+    assert.equal(safeDish.status, 201);
+    const peanutDish = await call('POST', '/menu', { cookie: mgr, body: { name: 'P2 Peanut Bowl', meal_period: 'lunch', category: 'entrée', allergen_tags: ['peanuts'], texture: 'regular', iddsi_level: 7 } });
+    assert.equal(peanutDish.status, 201);
+    const seatParty = async () => {
+      const p = await call('POST', '/parties', { cookie: ava, body: { table_id: table.body.id, meal_period: 'lunch', seats: [{ seat_number: 1, resident_id: resident.body.id }] } });
+      assert.equal(p.status, 201);
+      return p.body;
+    };
+    // GREEN: the safe dish flows order → kitchen → served, recorded green.
+    const party = await seatParty();
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.id, items: [{ seat_id: party.seats[0].id, menu_item_id: safeDish.body.id }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.items[0].safety_level, 'green');
+    assert.deepEqual(order.body.cautions, []);
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'preparing' } })).status, 200);
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } })).status, 200, 'no allergy items — no confirmation needed');
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: ava, body: { to: 'served' } })).status, 200);
+    // RED on the order path.
+    const party2 = await seatParty();
+    const blockedOrder = await call('POST', '/orders', { cookie: ava, body: { party_id: party2.id, items: [{ seat_id: party2.seats[0].id, menu_item_id: peanutDish.body.id }] } });
+    assert.equal(blockedOrder.status, 422);
+    assert.equal(blockedOrder.body.blocked[0].level, 'red');
+    assert.equal(blockedOrder.body.blocked[0].conflicts[0].type, 'allergen');
+    // RED on pre-order create.
+    const blockedPre = await call('POST', '/preorders', { cookie: ava, body: { resident_id: resident.body.id, service_date: '2027-01-06', meal_period: 'lunch', items: [{ menu_item_id: peanutDish.body.id }] } });
+    assert.equal(blockedPre.status, 422, 'pre-order create is red-blocked');
+    // RED on pre-order edit: a safe pre-order edited to the peanut dish.
+    const pre = await call('POST', '/preorders', { cookie: ava, body: { resident_id: resident.body.id, service_date: '2027-01-06', meal_period: 'lunch', items: [{ menu_item_id: safeDish.body.id }] } });
+    assert.equal(pre.status, 201, JSON.stringify(pre.body));
+    const blockedEdit = await call('PATCH', `/preorders/${pre.body.id}`, { cookie: ava, body: { items: [{ menu_item_id: peanutDish.body.id }] } });
+    assert.equal(blockedEdit.status, 422, 'pre-order edit is red-blocked');
+    // RED on the kiosk path (no override exists there at all).
+    const blockedKiosk = await call('POST', '/self-orders', { cookie: kiosk, body: { resident_id: resident.body.id, meal_period: 'lunch', mode: 'kiosk', items: [{ menu_item_id: peanutDish.body.id }] } });
+    assert.equal(blockedKiosk.status, 422, 'kiosk is red-blocked');
+    // IDDSI: the resident drops to food level 4 (texture puréed).
+    await call('PUT', `/residents/${resident.body.id}/dietary`, { cookie: mgr, body: { allergies: ['peanuts'], diet_type: 'regular', texture: 'pureed', iddsi_food_level: 4, alcohol_allowed: true } });
+    const hardDish = await call('POST', '/menu', { cookie: mgr, body: { name: 'P2 Hard Puree-Labelled', meal_period: 'lunch', category: 'side', allergen_tags: [], texture: 'pureed', iddsi_level: 7 } });
+    const party3 = await seatParty();
+    const iddsiBlocked = await call('POST', '/orders', { cookie: ava, body: { party_id: party3.id, items: [{ seat_id: party3.seats[0].id, menu_item_id: hardDish.body.id }] } });
+    assert.equal(iddsiBlocked.status, 422, 'a level-7 dish for a level-4 resident is red');
+    assert.ok(iddsiBlocked.body.blocked[0].conflicts.some((c) => c.type === 'iddsi-texture'));
+    const softDish = await call('POST', '/menu', { cookie: mgr, body: { name: 'P2 Level Four Puree', meal_period: 'lunch', category: 'side', allergen_tags: [], texture: 'pureed', iddsi_level: 4 } });
+    const party4 = await seatParty();
+    const iddsiOk = await call('POST', '/orders', { cookie: ava, body: { party_id: party4.id, items: [{ seat_id: party4.seats[0].id, menu_item_id: softDish.body.id }] } });
+    assert.equal(iddsiOk.status, 201, JSON.stringify(iddsiOk.body));
+    assert.equal(iddsiOk.body.items[0].safety_level, 'green', 'a level-4 dish for a level-4 resident is green');
+    // Unmapped legacy texture = yellow, recorded, never silently green.
+    await call('PUT', `/residents/${resident.body.id}/dietary`, { cookie: mgr, body: { allergies: ['peanuts'], diet_type: 'regular', texture: 'fork-mashable', alcohol_allowed: true } });
+    const oddDish = await call('POST', '/menu', { cookie: mgr, body: { name: 'P2 Fork-Mashable Special', meal_period: 'lunch', category: 'entrée', allergen_tags: [], texture: 'fork-mashable' } });
+    const party5 = await seatParty();
+    const yellowOrder = await call('POST', '/orders', { cookie: ava, body: { party_id: party5.id, items: [{ seat_id: party5.seats[0].id, menu_item_id: oddDish.body.id }] } });
+    assert.equal(yellowOrder.status, 201, 'yellow never blocks');
+    assert.equal(yellowOrder.body.items[0].safety_level, 'yellow');
+    assert.ok(yellowOrder.body.cautions[0].conflicts.some((c) => c.type === 'texture-unmapped'));
+    // Demo visitor: profile readable, override log hidden, no writes.
+    const demoAcct = await call('POST', '/staff/demo-account', { cookie: mgr, body: {} });
+    const demo = await login('demo', demoAcct.body.password);
+    assert.equal((await call('GET', `/residents/${resident.body.id}`, { cookie: demo })).status, 200);
+    assert.equal((await call('GET', '/reports/overrides', { cookie: demo })).status, 403);
+    assert.equal((await call('PUT', '/iddsi/mappings', { cookie: demo, body: { kind: 'food', legacy_value: 'regular', iddsi_level: 7 } })).status, 403, 'demo cannot write mappings');
+  });
+});
+
+// ---------- Phase 2: client sources ----------
+describe('Phase 2 — client sources', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const pub = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+  test('Phase 2 surfaces exist and the shell is v18', () => {
+    const appSrc = pub('app.js');
+    const viewSrc = pub('viewkit.js');
+    const indexSrc = pub('index.html');
+    const swSrc = pub('sw.js');
+    assert.ok(viewSrc.includes('function assessItem'), 'the client mirror carries the three-level assessment (RD-148)');
+    assert.ok(appSrc.includes('cartAssessments'), 'the order screen shows levels before sending (RD-155)');
+    assert.ok(appSrc.includes('override-reason') || indexSrc.includes('override-reason'), 'the override dialog has the required reason field (RD-151)');
+    assert.ok(appSrc.includes('loadOverrideLog'), 'Reports renders the permanent override log (RD-151)');
+    assert.ok(appSrc.includes('loadIddsiMapping'), 'Settings renders the IDDSI mapping screen (RD-147)');
+    assert.ok(appSrc.includes('async function openProfile'), 'the full resident profile exists (RD-152)');
+    assert.ok(appSrc.includes('data-allergy-confirm'), 'the kitchen ticket has the allergy-confirm action (RD-154)');
+    assert.ok(appSrc.includes('data-resolve-alert'), 'the diet-change resolve action exists (RD-153)');
+    assert.ok(appSrc.includes('df-iddsi-food'), 'the dietary form carries the IDDSI fields (RD-149)');
+    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v18';"), 'the shell bumped to v18');
+    assert.ok(!/prompt\(|alert\(|confirm\(/.test(appSrc.replace(/dlgPrompt|dlgConfirm/g, '')), 'still no browser dialogs');
+  });
+  test('i18n parity holds with the Phase 2 keys', () => {
+    const vm = require('node:vm');
+    const src = pub('app.js');
+    const start = src.indexOf('const I18N = ');
+    const end = src.indexOf('\n};', start);
+    const I18N = vm.runInNewContext(`(${src.slice(start + 'const I18N = '.length, end + 2)})`);
+    assert.deepEqual(Object.keys(I18N.es).sort(), Object.keys(I18N.en).sort(), 'es carries exactly the en key set');
+    for (const key of ['safety_safe', 'safety_caution', 'safety_blocked', 'not_reviewed', 'override_log_title', 'iddsi_mapping_title', 'allergy_confirm', 'diet_alert_banner', 'mobility_label', 'profile']) {
+      assert.ok(I18N.en[key], `en has ${key}`);
+      assert.ok(I18N.es[key] && I18N.es[key] !== I18N.en[key], `es has a real translation for ${key}`);
+    }
   });
 });

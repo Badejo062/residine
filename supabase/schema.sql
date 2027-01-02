@@ -523,3 +523,96 @@ alter table facility_settings add column if not exists meal_hours jsonb;
 
 -- The Phase 1 columns live on tables already granted to service_role
 -- above; column-level grants are not needed for table-level grants.
+
+-- =====================================================================
+-- Phase 2 (January 2027) — Resident Safety. ADDITIVE ONLY. New
+-- columns with defaults and three new tables; no drops, no renames,
+-- no data changes. Safe to run on the live project: existing rows
+-- gain the defaults below (in particular reviewed_at stays NULL on
+-- existing dietary records — they are honestly "Not reviewed" until
+-- a manager saves and thereby confirms them).
+-- PARENT: run this block in the Supabase SQL Editor before deploying
+-- the Phase 2 code.
+-- =====================================================================
+
+-- RD-147/RD-149: structured IDDSI levels + the reviewed marker on
+-- the dietary record. reviewed_by / reviewed_at are set by the API
+-- on every manager save of the dietary form (saving is confirming).
+alter table resident_dietary add column if not exists iddsi_food_level int;
+alter table resident_dietary add column if not exists iddsi_drink_level int;
+alter table resident_dietary add column if not exists reviewed_by uuid references staff_accounts(id);
+alter table resident_dietary add column if not exists reviewed_at timestamptz;
+
+-- RD-152: the full resident profile — mobility needs and the
+-- resident's usual table and seat.
+alter table residents add column if not exists mobility_needs text not null default '';
+alter table residents add column if not exists usual_table_id uuid references dining_tables(id);
+alter table residents add column if not exists usual_seat int;
+
+-- RD-147: a dish's IDDSI level, interpreted by its category (food
+-- scale 3–7 for dishes, drink scale 0–4 for beverages/alcohol). The
+-- API validates the range per category; NULL = not yet assessed.
+alter table menu_items add column if not exists iddsi_level int;
+
+-- RD-150/RD-151/RD-153: per-item safety record on order items —
+-- the three-level result at send time, the caution reasons, the
+-- override reason when a red was overridden, and the diet-change
+-- alert flag with its detail.
+alter table order_items add column if not exists safety_level text not null default 'green';
+alter table order_items add column if not exists safety_notes jsonb not null default '[]'::jsonb;
+alter table order_items add column if not exists override_reason text not null default '';
+alter table order_items add column if not exists diet_alert text not null default '';
+alter table order_items add column if not exists diet_alert_detail jsonb not null default '{}'::jsonb;
+
+-- RD-147: manager-confirmed mappings from legacy free-text texture
+-- and liquid-thickness values to IDDSI levels. A value with no row
+-- here is unmapped — never guessed — and comparisons that must fall
+-- back to it report a caution instead of a silent safe.
+create table if not exists iddsi_mappings (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('food','liquid')),
+  legacy_value text not null,
+  iddsi_level int not null,
+  mapped_by uuid references staff_accounts(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (kind, legacy_value)
+);
+
+-- RD-151: the PERMANENT manager-override log. One row per blocked
+-- item per override: who overrode, who asked, the resident, the
+-- dish, the original (red) result with its conflicts, and the
+-- typed reason. The application exposes NO route that updates or
+-- deletes these rows — the log is append-only by design.
+create table if not exists dietary_overrides (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid references orders(id),
+  preorder_id uuid references preorders(id),
+  resident_id uuid references residents(id),
+  resident_name text not null default '',
+  menu_item_id uuid,
+  item_name text not null default '',
+  seat_number int,
+  original_level text not null default 'red',
+  conflicts jsonb not null default '[]'::jsonb,
+  reason text not null,
+  override_by uuid not null references staff_accounts(id),
+  requested_by uuid references staff_accounts(id),
+  created_at timestamptz not null default now()
+);
+create index if not exists dietary_overrides_created_idx on dietary_overrides(created_at);
+
+-- RD-154: kitchen allergy confirmation — one row per order whose
+-- ticket carries allergen-flagged items, recording who confirmed
+-- and when. The ready transition refuses an unconfirmed allergy
+-- ticket.
+create table if not exists allergy_confirmations (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null unique references orders(id),
+  confirmed_by uuid not null references staff_accounts(id),
+  created_at timestamptz not null default now()
+);
+
+grant all privileges on iddsi_mappings to service_role;
+grant all privileges on dietary_overrides to service_role;
+grant all privileges on allergy_confirmations to service_role;
