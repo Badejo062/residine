@@ -20,7 +20,19 @@
   <button id="signout" class="btn ghost" hidden>Sign out</button>
 </header>
 
-<main id="view-login" class="view login-view">
+<div id="boot-loading" class="boot-loading" role="status">
+  <svg class="logo-mark boot-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="rgba(23,61,39,.12)"/><path d="M11 31a13 9.5 0 0 1 26 0z" fill="#173d27"/><rect x="9" y="32" width="30" height="3" rx="1.5" fill="#173d27"/><circle cx="24" cy="19.5" r="2" fill="#173d27"/><path d="M18.5 14.5c1.4-1.5 1.4-2.8 0-4.3M24 13.5c1.4-1.5 1.4-2.8 0-4.3M29.5 14.5c1.4-1.5 1.4-2.8 0-4.3" stroke="#c8892a" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+  <p>Loading ResiDine…</p>
+</div>
+
+<nav id="view-switcher" class="view-switcher" hidden aria-label="Choose a view">
+  <button data-view="server" class="vs-btn active" data-i18n="view_server">Server view</button>
+  <button data-view="kitchen" class="vs-btn" data-i18n="view_kitchen">Kitchen view</button>
+  <button data-view="manager" class="vs-btn" data-i18n="view_manager">Manager view</button>
+</nav>
+<div id="owner-guard" class="owner-guard" hidden></div>
+
+<main id="view-login" class="view login-view" hidden>
   <div class="login-split">
   <aside class="login-brand">
     <img class="login-art" src="/img/hero-dining.webp" alt="" aria-hidden="true">
@@ -45,9 +57,9 @@
       <label>Login name <input id="setup-login" autocomplete="username"></label>
       <label>Email <input id="setup-email" type="email" autocomplete="email"></label>
       <p class="muted">Your email is where a password reset code is sent if you ever forget your password.</p>
-      <label>Password <input id="setup-pass" type="password" autocomplete="new-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="setup-pass">Show</button></label>
+      <label>Password <span class="pw-wrap"><input id="setup-pass" type="password" autocomplete="new-password"><button type="button" class="pw-toggle" data-pw-toggle="setup-pass">Show</button></span></label>
       <div class="pw-meter" data-pw-meter="setup-pass" hidden><span class="pw-meter-fill"></span><span class="pw-meter-text"></span></div>
-      <label>Confirm password <input id="setup-pass2" type="password" autocomplete="new-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="setup-pass2">Show</button></label>
+      <label>Confirm password <span class="pw-wrap"><input id="setup-pass2" type="password" autocomplete="new-password"><button type="button" class="pw-toggle" data-pw-toggle="setup-pass2">Show</button></span></label>
       <button id="setup-btn" class="btn primary big">Create the first manager account</button>
       <p id="setup-error" class="error" role="alert"></p>
     </div>
@@ -56,7 +68,7 @@
     <p class="muted">Use your personal login name, or the email address on your account.</p>
     <p id="login-note" class="ok-note" hidden></p>
     <label>Login name or email <input id="login-name" autocomplete="username"></label>
-    <label>Password <input id="login-pass" type="password" autocomplete="current-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="login-pass">Show</button></label>
+    <label>Password <span class="pw-wrap"><input id="login-pass" type="password" autocomplete="current-password"><button type="button" class="pw-toggle" data-pw-toggle="login-pass">Show</button></span></label>
     <button id="login-btn" class="btn primary big" data-i18n="signin_btn">Sign in</button>
     <p id="login-error" class="error" role="alert"></p>
     <p><button id="forgot-btn" class="btn small" type="button">Forgot password?</button></p>
@@ -85,9 +97,9 @@
       <p class="muted">Enter the 6-digit code from the email, then choose a new password.</p>
       <label>6-digit code <input id="reset-code" inputmode="numeric" autocomplete="one-time-code"></label>
       <p><button id="reset-resend-btn" class="btn small" type="button" disabled>Send a new code</button> <span id="reset-resend-note" class="muted"></span></p>
-      <label>New password <input id="reset-pass" type="password" autocomplete="new-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="reset-pass">Show</button></label>
+      <label>New password <span class="pw-wrap"><input id="reset-pass" type="password" autocomplete="new-password"><button type="button" class="pw-toggle" data-pw-toggle="reset-pass">Show</button></span></label>
       <div class="pw-meter" data-pw-meter="reset-pass" hidden><span class="pw-meter-fill"></span><span class="pw-meter-text"></span></div>
-      <label>Confirm new password <input id="reset-pass2" type="password" autocomplete="new-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="reset-pass2">Show</button></label>
+      <label>Confirm new password <span class="pw-wrap"><input id="reset-pass2" type="password" autocomplete="new-password"><button type="button" class="pw-toggle" data-pw-toggle="reset-pass2">Show</button></span></label>
       <button id="reset-confirm-btn" class="btn primary big">Reset password</button>
       <p id="reset-error" class="error" role="alert"></p>
     </div>
@@ -102,6 +114,127 @@
   </section>
   </div>
   </div>
+
+  <nav class="front-nav" aria-label="About ResiDine">
+    <a href="#front-problem">Why ResiDine</a>
+    <a href="#front-features">What it does</a>
+    <a href="#front-how">How it works</a>
+    <a href="#front-who">Who it's for</a>
+  </nav>
+
+  <section class="front-section" id="front-problem">
+    <p class="front-eyebrow">Why ResiDine</p>
+    <h2>The paper pad makes three trips. An order should make one.</h2>
+    <p class="front-lede">In many senior-living dining rooms, an order still travels on paper: written at the table, carried to a desk computer, typed in there, and only then sent to the kitchen. Every hand-off is a chance to lose a dietary note, misread an allergy, or charge the wrong meal plan. ResiDine takes the order where the resident is sitting, checks it against that resident's record before it can be sent, and puts it on the kitchen screen in one tap.</p>
+    <ul class="front-checks">
+      <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5 10 18 19.5 6.5"/></svg> The resident's dietary record is on screen before the first item is tapped</li>
+      <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5 10 18 19.5 6.5"/></svg> Allergies and meal-plan rules are enforced at send — not corrected after the meal</li>
+      <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5 10 18 19.5 6.5"/></svg> The kitchen sees the ticket the moment it is sent, with allergens flagged on it</li>
+      <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5 10 18 19.5 6.5"/></svg> Every charge lands on the right resident's statement, with nothing re-typed</li>
+    </ul>
+  </section>
+
+  <section class="front-section" id="front-features">
+    <p class="front-eyebrow">What it does</p>
+    <h2>Everything a dining room runs on</h2>
+    <div class="front-grid">
+      <article class="front-card">
+        <span class="front-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20.5 20.5 16.7 16.7"/></svg></span>
+        <h3>Resident lookup</h3>
+        <p>Find any resident by first name, last name, or apartment number. Their dietary record, allergies, meal-plan balance, favorites, and "the usual" are on the card before a single dish is chosen.</p>
+      </article>
+      <article class="front-card">
+        <span class="front-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.6 15.2c2.3.2 4.2 1.8 4.8 4.8"/></svg></span>
+        <h3>Seat-by-seat tables</h3>
+        <p>Tables of one, two, or four, and party tables from five seats upward — with no seat limit. Every seat carries its own resident or guest, its own dishes, and its own check.</p>
+      </article>
+      <article class="front-card">
+        <span class="front-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 2.6v5.2c0 4.6-3 8.4-7 10.2-4-1.8-7-5.6-7-10.2V5.6z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg></span>
+        <h3>Dietary hard stops</h3>
+        <p>An allergen, diet, texture, or alcohol conflict stops the send outright — it does not warn and wave the order through. Only a manager can override, and every override is written to the audit log.</p>
+      </article>
+      <article class="front-card">
+        <span class="front-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5z"/></svg></span>
+        <h3>One-tap send</h3>
+        <p>One tap sends the whole table's order to the kitchen at once. An order counts only when the system confirms it — a send is never silently assumed.</p>
+      </article>
+      <article class="front-card">
+        <span class="front-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20.5h6M12 16.5v4"/></svg></span>
+        <h3>Live kitchen display</h3>
+        <p>Tickets arrive oldest-first with ages that change color as they wait, sorted into station lanes — kitchen, grill, salad, bar, dessert. An 86 board marks sold-out dishes, and later courses stay held until the kitchen fires them.</p>
+      </article>
+      <article class="front-card">
+        <span class="front-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+        <h3>Live status, sent to served</h3>
+        <p>Every order moves Sent → Preparing → Ready → Served — or Out for delivery → Delivered for tray service — and the server who sent it watches each step live, without walking to the kitchen to ask.</p>
+      </article>
+      <article class="front-card">
+        <span class="front-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg></span>
+        <h3>Meal plans that enforce themselves</h3>
+        <p>Credits, meals, or points with declining balances. Eligibility is checked in the same send path as the dietary rules, overages follow the manager's rule, split checks settle per seat — and a guest's check can never land on a resident's plan.</p>
+      </article>
+      <article class="front-card">
+        <span class="front-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg></span>
+        <h3>Pre-orders and menu cycles</h3>
+        <p>Residents can order days ahead; a manager reviews and approves each pre-order before the kitchen sees it, and the dietary and plan rules are checked again at release. Rotating menu cycles of one to six weeks keep the menu turning over on their own.</p>
+      </article>
+      <article class="front-card">
+        <span class="front-ic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-6M11 20V6M17 20v-9"/><path d="M3 20h18"/></svg></span>
+        <h3>A manager backend with the whole picture</h3>
+        <p>Staff accounts and the daily roster, menu management, reports and month-end resident statements, resident feedback, and a features board whose switches the system itself enforces. Sign-in security includes two-factor authentication, lockouts, and a full audit log.</p>
+      </article>
+    </div>
+    <div class="front-meals">
+      <figure>
+        <img src="/img/period-breakfast.webp" alt="Breakfast service in a senior-living dining room" loading="lazy" decoding="async">
+        <figcaption><strong>Breakfast</strong><span>Each meal period carries its own menu, stations, and plan rules.</span></figcaption>
+      </figure>
+      <figure>
+        <img src="/img/period-lunch.webp" alt="Lunch service in a senior-living dining room" loading="lazy" decoding="async">
+        <figcaption><strong>Lunch</strong><span>Residents can also order for themselves at a dining-room kiosk or from their room.</span></figcaption>
+      </figure>
+      <figure>
+        <img src="/img/period-dinner.webp" alt="Dinner service in a senior-living dining room" loading="lazy" decoding="async">
+        <figcaption><strong>Dinner</strong><span>Families can view the week's dishes on a public menu page — dishes only, never resident information.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="front-section" id="front-how">
+    <p class="front-eyebrow">How it works</p>
+    <h2>From table to served, in five steps</h2>
+    <ol class="front-steps">
+      <li><span class="front-step-n">1</span><div><h3>Sign in</h3><p>The server signs in with their own personal login on the dining-room tablet.</p></div></li>
+      <li><span class="front-step-n">2</span><div><h3>Build the table</h3><p>Residents are found by name or apartment number and seated one by one; guests get seats of their own.</p></div></li>
+      <li><span class="front-step-n">3</span><div><h3>Take the order</h3><p>Every dish is checked against the seat's dietary record as it is added. A conflict is flagged while there is still time to change the dish — and a hard stop blocks the send.</p></div></li>
+      <li><span class="front-step-n">4</span><div><h3>Send with one tap</h3><p>The whole table goes to the kitchen display at once, split across its stations, with allergens called out on the ticket.</p></div></li>
+      <li><span class="front-step-n">5</span><div><h3>The kitchen works the ticket</h3><p>Preparing, ready, served — the server follows the status live, and the meal lands on the resident's statement.</p></div></li>
+    </ol>
+  </section>
+
+  <section class="front-section" id="front-who">
+    <p class="front-eyebrow">Who it's for</p>
+    <h2>Built for the whole dining team</h2>
+    <div class="front-grid">
+      <article class="front-card">
+        <h3>Servers</h3>
+        <p>Orders are taken at the table, not on a paper pad with a walk to a desk computer afterwards. Favorites and "the usual" are one tap away, voice notes speed up repeat orders, and live status ends the trips to the kitchen just to ask.</p>
+      </article>
+      <article class="front-card">
+        <h3>Kitchen</h3>
+        <p>One screen, oldest ticket first, allergens called out on every ticket. Station lanes keep the grill out of the salad station's way, the 86 board retires a sold-out dish everywhere at once, and a production sheet counts the day's approved orders before service starts.</p>
+      </article>
+      <article class="front-card">
+        <h3>Managers</h3>
+        <p>The backend runs the dining room: staff accounts and rosters, menus and cycles, meal plans and statements, reports, feature switches, and account security — including two-factor sign-in and an audit log that records every override.</p>
+      </article>
+    </div>
+  </section>
+
+  <footer class="front-footer">
+    <p><strong>ResiDine</strong> — tableside ordering for senior-living dining rooms.</p>
+    <p class="muted">Staff sign in at the top of this page. Everything account-related — email on file, password, two-factor sign-in, sessions — lives inside the app, under My Account.</p>
+  </footer>
 </main>
 
 <main id="view-server" class="view" hidden>
@@ -135,8 +268,8 @@
       <h2 data-i18n="preorders_title">Pre-orders — plan a later meal</h2>
       <p class="muted" data-i18n="preorders_note">Choose a resident, a date, and a meal. A manager reviews every pre-order before it can reach the kitchen.</p>
       <div class="row">
-        <input id="po-search" placeholder="Search resident by name or apartment #">
-        <input id="po-date" type="date" aria-label="Service date">
+        <label><span data-i18n="search_resident">Search resident</span> <input id="po-search" placeholder="Search resident by name or apartment #"></label>
+        <label><span data-i18n="service_date">Service date</span> <input id="po-date" type="date" aria-label="Service date"></label>
         <select id="po-period" aria-label="Meal period"><option>breakfast</option><option>lunch</option><option>dinner</option></select>
       </div>
       <div id="po-results"></div>
@@ -181,7 +314,7 @@
       </div>
       <p id="party-kind" class="muted">No seats yet. A party table starts at five seats and grows as far as you keep adding.</p>
       <div class="row">
-        <input id="seat-search" placeholder="Search resident by name or apartment #">
+        <label><span data-i18n="search_resident">Search resident</span> <input id="seat-search" placeholder="Search resident by name or apartment #"></label>
         <button id="seat-add" class="btn">+ Add seat</button>
         <button id="seat-add-guest" class="btn">+ Guest seat</button>
       </div>
@@ -233,8 +366,8 @@
 
   <section id="tab-lookup" hidden>
     <div class="card">
-      <h2>Resident lookup</h2>
-      <input id="lookup-q" placeholder="First name, last name, or apartment number">
+      <h2 data-i18n="resident_lookup">Resident lookup</h2>
+      <label><span data-i18n="search_resident">Search resident</span> <input id="lookup-q" placeholder="First name, last name, or apartment number"></label>
       <div id="lookup-results"></div>
     </div>
   </section>
@@ -250,7 +383,7 @@
     </div>
     <div id="kds-tickets"></div>
   </div>
-  <div class="card"><h2>86 board — tap to mark sold out / back</h2><div id="kds-86"></div></div>
+  <div class="card"><h2 data-i18n="board86">86 board — tap to mark sold out / back</h2><div id="kds-86"></div></div>
 </main>
 
 <main id="view-manager" class="view" hidden>
@@ -280,7 +413,8 @@
 
 <main id="view-account" class="view" hidden>
   <section class="card">
-    <h2>My account</h2>
+    <p><button id="account-back" class="btn" type="button">← <span data-i18n="back">Back</span></button></p>
+    <h2 data-i18n="my_account">My account</h2>
     <p id="account-profile" class="muted"></p>
     <h3>Email on file</h3>
     <p class="muted">Password reset codes are sent to this address. Only a manager can change another account's email; this one is yours.</p>
@@ -290,8 +424,8 @@
   </section>
   <section class="card">
     <h3>Change my password</h3>
-    <label>Current password <input id="account-pw-current" type="password" autocomplete="current-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="account-pw-current">Show</button></label>
-    <label>New password <input id="account-pw-new" type="password" autocomplete="new-password"> <button type="button" class="btn small pw-toggle" data-pw-toggle="account-pw-new">Show</button></label>
+    <label>Current password <span class="pw-wrap"><input id="account-pw-current" type="password" autocomplete="current-password"><button type="button" class="pw-toggle" data-pw-toggle="account-pw-current">Show</button></span></label>
+    <label>New password <span class="pw-wrap"><input id="account-pw-new" type="password" autocomplete="new-password"><button type="button" class="pw-toggle" data-pw-toggle="account-pw-new">Show</button></span></label>
     <div class="pw-meter" data-pw-meter="account-pw-new" hidden><span class="pw-meter-fill"></span><span class="pw-meter-text"></span></div>
     <div id="account-factor-totp" hidden>
       <p class="muted">This is the owner account, so a password change also needs the code from your authenticator app.</p>
@@ -330,7 +464,7 @@
     <div id="account-totp-on-box" hidden>
       <p class="ok-note">Two-factor sign-in is ON for your account.</p>
       <p class="muted" id="account-totp-codes-left"></p>
-      <label>Current password <input id="account-totp-disable-pass" type="password" autocomplete="current-password"></label>
+      <label>Current password <span class="pw-wrap"><input id="account-totp-disable-pass" type="password" autocomplete="current-password"><button type="button" class="pw-toggle" data-pw-toggle="account-totp-disable-pass">Show</button></span></label>
       <button id="account-totp-disable-btn" class="btn">Turn off two-factor sign-in</button>
       <p id="account-totp-disable-err" class="error" role="alert"></p>
     </div>
@@ -352,7 +486,7 @@
       <label><span data-i18n="self_where">Where will you eat?</span> <select id="self-mode"><option value="kiosk">Dining room (kiosk)</option><option value="in_room">In my room (tray)</option></select></label>
       <label><span data-i18n="meal">Meal</span> <select id="self-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select></label>
     </div>
-    <input id="self-search" placeholder="Your name or apartment number">
+    <label><span data-i18n="your_name_apt">Your name or apartment number</span> <input id="self-search" placeholder="Your name or apartment number"></label>
     <div id="self-results"></div>
     <div id="self-builder" hidden>
       <h3 id="self-for"></h3>
@@ -373,13 +507,17 @@
     <div id="override-detail"></div>
     <p>A manager can override this. The override is recorded in the audit log.</p>
     <label>Manager login <input id="override-login"></label>
-    <label>Manager password <input id="override-pass" type="password"></label>
+    <label>Manager password <span class="pw-wrap"><input id="override-pass" type="password"><button type="button" class="pw-toggle" data-pw-toggle="override-pass">Show</button></span></label>
+    <p id="override-error" class="error" role="alert"></p>
     <div class="row">
       <button id="override-confirm" class="btn danger">Manager override &amp; send</button>
       <button id="override-cancel" class="btn">Go back and fix the order</button>
     </div>
   </div>
 </div>
+
+<div id="dlg-root"></div>
+<div id="toast-root" class="toast-root" aria-live="polite"></div>
 
 <script src="/viewkit.js"></script>
 <script src="/app.js"></script>

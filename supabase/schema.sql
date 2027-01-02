@@ -495,3 +495,31 @@ alter table password_resets add column if not exists purpose text not null defau
 
 grant all privileges on login_challenges to service_role;
 grant all privileges on totp_recovery_codes to service_role;
+
+-- =====================================================================
+-- Phase 1 (January 2027) — ADDITIVE ONLY. New columns with defaults;
+-- no drops, no renames, no data changes. Safe to run on the live
+-- project: existing rows gain the defaults below.
+-- =====================================================================
+
+-- RD-133: the full dietary form — per-allergen severity details,
+-- liquid thickness (structured for the Phase 2 IDDSI mapping),
+-- fluid limits, and dislikes, beside the existing restrictions note.
+alter table resident_dietary add column if not exists allergy_details jsonb not null default '[]'::jsonb;
+alter table resident_dietary add column if not exists liquid_thickness text not null default '';
+alter table resident_dietary add column if not exists fluid_limit text not null default '';
+alter table resident_dietary add column if not exists dislikes text not null default '';
+
+-- RD-130: table manager — shape and floor-plan position (the
+-- drag-drop floor plan itself is Phase 3; the fields land now).
+alter table dining_tables add column if not exists shape text not null default 'rectangle';
+alter table dining_tables add column if not exists pos_x int;
+alter table dining_tables add column if not exists pos_y int;
+
+-- RD-140: facility time zone + meal hours for displayed times and
+-- the missed-meal cutoff. Null = the defaults in lib/facility-time.js.
+alter table facility_settings add column if not exists timezone text;
+alter table facility_settings add column if not exists meal_hours jsonb;
+
+-- The Phase 1 columns live on tables already granted to service_role
+-- above; column-level grants are not needed for table-level grants.

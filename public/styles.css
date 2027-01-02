@@ -142,6 +142,50 @@ table.grid th,table.grid td{border-bottom:1px solid var(--line);padding:.5rem;te
 .login-hero h1{font-size:1.9rem;margin:.3rem 0 .1rem;color:var(--brand);font-family:var(--font-display)}
 .login-hero p{color:var(--muted);margin:0}
 
+/* ---------- Public front page (Wave 17) ----------
+   The signed-out view is a real product front page: the Wave 8 hero
+   and the Wave 16 sign-in card on top, then the problem the product
+   replaces, the real feature set, a five-step how-it-works, and the
+   roles it serves — the structure the category's public pages use
+   (patterns only; copy and artwork are this project's own). Only
+   features that exist in the app are named; there are no customer
+   names, testimonials, figures, or prices, because there are none to
+   show. Account management stays inside the app (Wave 16 rule). */
+.front-nav{display:flex;gap:.6rem;flex-wrap:wrap;margin:1.6rem 0 .2rem}
+.front-nav a{border:1px solid var(--line);background:var(--paper);color:var(--brand);border-radius:999px;padding:.5rem 1.05rem;font-weight:700;font-size:.95rem;text-decoration:none;min-height:44px;display:inline-flex;align-items:center;transition:box-shadow .18s ease,background .18s ease}
+.front-nav a:hover{background:var(--brand-soft);box-shadow:var(--shadow-sm)}
+.front-section{margin:2.6rem 0 0;scroll-margin-top:5.5rem}
+.front-eyebrow{margin:0 0 .35rem;font-size:.78rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.front-section h2{font-family:var(--font-display);font-size:2rem;line-height:1.15;margin:.1rem 0 .6rem;color:var(--brand);font-weight:800}
+.front-lede{font-size:1.1rem;color:var(--ink-soft);max-width:56rem;margin:.2rem 0 1rem}
+.front-checks{list-style:none;margin:0;padding:0;display:grid;gap:.55rem;max-width:56rem}
+.front-checks li{display:flex;gap:.6rem;align-items:flex-start;font-weight:600}
+.front-checks .ic{color:var(--brand-2);width:24px;height:24px;margin-top:.1rem}
+.front-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:.9rem;margin-top:1rem}
+.front-card{background:var(--grad-card);border:1px solid var(--line);border-radius:var(--radius);padding:1.05rem 1.15rem;box-shadow:var(--shadow-sm)}
+.front-card h3{margin:.15rem 0 .4rem;font-size:1.12rem}
+.front-card p{margin:0;color:var(--ink-soft);font-size:.99rem;line-height:1.5}
+.front-ic{display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:12px;background:var(--brand-soft);color:var(--brand);margin-bottom:.35rem}
+.front-ic .ic{width:25px;height:25px}
+.front-meals{display:grid;grid-template-columns:repeat(3,1fr);gap:.9rem;margin-top:.9rem}
+.front-meals figure{margin:0;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:#fff;box-shadow:var(--shadow-sm)}
+.front-meals img{width:100%;height:170px;object-fit:cover;display:block}
+.front-meals figcaption{padding:.8rem .95rem;display:grid;gap:.2rem}
+.front-meals figcaption strong{font-family:var(--font-display);font-size:1.08rem;color:var(--brand)}
+.front-meals figcaption span{color:var(--muted);font-size:.92rem;line-height:1.4}
+.front-steps{list-style:none;margin:1rem 0 0;padding:0;display:grid;gap:.7rem}
+.front-steps li{display:flex;gap:.95rem;align-items:flex-start;background:var(--grad-card);border:1px solid var(--line);border-radius:var(--radius);padding:.95rem 1.1rem;box-shadow:var(--shadow-sm)}
+.front-step-n{flex:none;width:42px;height:42px;border-radius:50%;background:var(--grad-brand);color:#fff;font-weight:800;font-size:1.15rem;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow-sm)}
+.front-steps h3{margin:.35rem 0 .25rem;font-size:1.08rem}
+.front-steps p{margin:0;color:var(--ink-soft);font-size:.99rem;line-height:1.5}
+.front-footer{margin:3rem 0 1rem;border-top:1px solid var(--line);padding-top:1.1rem}
+.front-footer p{margin:.25rem 0}
+@media (max-width:760px){
+  .front-meals{grid-template-columns:1fr}
+  .front-meals img{height:190px}
+  .front-section h2{font-size:1.65rem}
+}
+
 /* ---------- Dining-room floor view (Wave 8 centerpiece) ---------- */
 .floor-head{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
 .floor-head h2{margin:0}
@@ -408,3 +452,77 @@ body.large-text.board .board-hero-text h1{font-size:2.6rem}
 .secret-inline{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85rem;word-break:break-all}
 .codes{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:1.05rem;letter-spacing:.08em;background:var(--paper);border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:.8rem .95rem;line-height:2;word-break:break-all;max-width:520px}
 #view-account .card{margin-bottom:1rem}
+
+/* ---------- Phase 1 (January 2027) ---------- */
+/* RD-135: the hidden attribute must always win. Component classes
+   (.badge display:inline-block, .btn display:inline-flex) otherwise
+   override the UA's [hidden] rule and hidden chrome renders — the
+   root cause of the demo badge showing for everyone. */
+[hidden]{display:none!important}
+
+/* RD-144: boot splash — shown until the session check resolves, so a
+   refresh never flashes the sign-in page at a signed-in user. */
+.boot-loading{min-height:70vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;color:var(--brand);font-weight:700;font-size:1.15rem}
+.boot-logo{width:72px;height:72px;animation:rise-in .5s ease both}
+
+/* RD-132: the manager/demo view switcher — one view at a time. */
+.view-switcher{display:flex;gap:.5rem;flex-wrap:wrap;max-width:1180px;margin:0 auto;padding:.8rem 1.1rem 0}
+.vs-btn{flex:1;min-height:52px;border:1px solid var(--line-strong);background:var(--paper);color:var(--ink);border-radius:var(--radius-sm);font-size:1rem;font-weight:700;cursor:pointer;padding:.6rem .8rem}
+.vs-btn.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+
+/* RD-134: owner-protection prompt (owner account only). */
+.owner-guard{max-width:1180px;margin:.8rem auto 0;padding:0 1.1rem}
+.owner-guard .og-card{background:var(--amber-soft);border:1.5px solid var(--accent);border-radius:var(--radius);padding:1rem 1.2rem;box-shadow:var(--shadow-sm)}
+.owner-guard h2{margin:.1rem 0 .4rem;font-size:1.15rem}
+.owner-guard .row{margin-top:.6rem}
+
+/* RD-129: in-app dialogs + toasts (replace every browser dialog). */
+.dlg-backdrop{position:fixed;inset:0;background:rgba(10,25,15,.55);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}
+.dlg-card{background:#fff;border-radius:var(--radius);max-width:560px;width:100%;padding:1.2rem;max-height:92vh;overflow:auto;box-shadow:var(--shadow-lg)}
+.dlg-card h2{margin:.1rem 0 .6rem;font-size:1.25rem}
+.dlg-actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}
+.dlg-actions .btn{min-height:52px}
+.toast-root{position:fixed;top:.8rem;left:50%;transform:translateX(-50%);z-index:50;display:flex;flex-direction:column;gap:.5rem;width:min(560px,94vw)}
+.toast{background:var(--brand);color:#fff;border-radius:var(--radius-sm);padding:.85rem 1.1rem;font-weight:600;box-shadow:var(--shadow-md);display:flex;gap:.7rem;align-items:center;justify-content:space-between}
+.toast.error{background:var(--warn-deep)}
+.toast button{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:8px;min-height:44px;min-width:44px;cursor:pointer;font-size:1rem}
+
+/* RD-145: Show/Hide inside the password field. */
+.pw-wrap{position:relative;display:block}
+.pw-wrap input{padding-right:5.2rem}
+.pw-wrap .pw-toggle{position:absolute;top:50%;right:.45rem;transform:translateY(-50%);min-height:44px;min-width:64px;padding:.3rem .7rem;border:1px solid var(--line);background:var(--paper);color:var(--brand);border-radius:9px;font-weight:700;cursor:pointer;font-size:.92rem}
+
+/* RD-128/RD-133: the shared allergen checklist. */
+.allergen-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.5rem;margin:.4rem 0}
+.allergen-row{display:flex;align-items:center;gap:.55rem;border:1px solid var(--line);border-radius:var(--radius-sm);padding:.5rem .65rem;background:#fff}
+.allergen-row input[type="checkbox"]{width:26px;height:26px;flex:none;margin:0}
+.allergen-row .al-name{font-weight:600;flex:1}
+.allergen-row select{width:auto;min-height:48px;margin:0;padding:.4rem}
+.review-tag{border:1.5px dashed var(--warn);background:var(--warn-soft);border-radius:var(--radius-sm);padding:.6rem .8rem;margin:.45rem 0}
+.review-tag select{width:auto;min-height:48px;margin:0 .4rem;padding:.4rem}
+
+/* RD-130: table manager rows. */
+.table-row{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:var(--radius-sm);padding:.6rem .8rem;margin:.45rem 0;background:#fff}
+.table-row .t-main{flex:1;min-width:180px}
+
+/* RD-137: phone layout — no sideways scroll, compact header. */
+html,body{overflow-x:hidden}
+img,svg,video{max-width:100%}
+.grid-wrap{overflow-x:auto}
+@media (max-width:640px){
+  .topbar{flex-wrap:wrap;gap:.45rem;padding:.55rem .7rem}
+  .brand{font-size:1.15rem}
+  .brand .logo-mark{width:26px;height:26px}
+  .who{display:none}
+  .topbar .btn.ghost{min-height:44px;padding:.4rem .6rem;font-size:.9rem}
+  .view{padding:.7rem}
+  .card{padding:.9rem}
+  .row>*{min-width:0}
+  .view-switcher{padding:.6rem .7rem 0}
+  .owner-guard{padding:0 .7rem}
+  .allergen-grid{grid-template-columns:1fr}
+}
+@media (min-width:641px) and (max-width:1024px){
+  .view{padding:.9rem}
+  .allergen-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+}

@@ -1,4 +1,8 @@
-// ResiDine service worker (Wave 13: self-healing; Wave 16: shell v15).
+// ResiDine service worker (Wave 13: self-healing; Wave 16: shell v15;
+// Wave 17: shell v16 — the front page sections ship in index.html,
+// which is already in the shell list, so no list change is needed;
+// Phase 1: shell v17 — the dialog system, dietary form, table
+// manager, and view switcher ship in the same shell files).
 // The shell cache exists only so screens open fast when the network is
 // slow or gone. Orders are NEVER cached or faked offline — a send only
 // counts when the server confirms it (see plan §7, Limit 5).
@@ -15,7 +19,7 @@
 // dead-page incident is retired (the incident is closed and its root
 // cause is pinned by the Wave 14 shared-scope tests); this worker's
 // self-healing behavior is unchanged.
-const CACHE = 'residine-shell-v15';
+const CACHE = 'residine-shell-v17';
 const SHELL = ['/', '/styles.css', '/app.js', '/viewkit.js', '/manifest.json', '/board.html', '/board.js'];
 
 self.addEventListener('install', (e) => {

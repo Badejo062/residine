@@ -116,13 +116,27 @@ function textureLevel(texture) {
   const key = String(texture || 'regular').toLowerCase();
   return Object.prototype.hasOwnProperty.call(TEXTURE_LEVELS, key) ? TEXTURE_LEVELS[key] : TEXTURE_LEVELS.regular;
 }
+// Phase 1 (RD-128): mirror of lib/allergens.js match tokens — the
+// canonical ids and exact aliases of the ONE shared allergen list.
+// The server list (GET /allergens, from lib/allergens.js) is the
+// source of truth; this mirror exists only so the warning banner
+// compares tokens the same way the server does.
+const ALLERGEN_IDS_MIRROR = ['milk', 'eggs', 'fish', 'shellfish', 'tree nuts', 'peanuts', 'wheat', 'soy', 'sesame'];
+const ALLERGEN_ALIASES_MIRROR = { 'tree nut': 'tree nuts', treenut: 'tree nuts', treenuts: 'tree nuts', peanut: 'peanuts', soybean: 'soy', soybeans: 'soy' };
+function allergenMatchToken(raw) {
+  const t = String(raw == null ? '' : raw).trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!t) return t;
+  if (t.startsWith('custom:')) return t;
+  if (ALLERGEN_IDS_MIRROR.includes(t)) return t;
+  return ALLERGEN_ALIASES_MIRROR[t] || t;
+}
 /** Mirror of lib/dietary.evaluateItem — warnings only, never enforcement. */
 function checkConflicts(dietary, item, settings) {
   const conflicts = [];
   const d = dietary || {};
-  const allergies = (d.allergies || []).map((a) => String(a).toLowerCase());
+  const allergyTokens = new Set((d.allergies || []).map(allergenMatchToken));
   for (const allergen of (item.allergen_tags || []).map((a) => String(a).toLowerCase())) {
-    if (allergies.includes(allergen)) conflicts.push({ type: 'allergen', detail: `${item.name} contains ${allergen}, which is a recorded allergy for this resident.` });
+    if (allergyTokens.has(allergenMatchToken(allergen))) conflicts.push({ type: 'allergen', detail: `${item.name} contains ${allergen}, which is a recorded allergy for this resident.` });
   }
   const dietType = String(d.diet_type || 'regular').toLowerCase();
   for (const flag of item.nutrition_flags || []) {
@@ -180,6 +194,19 @@ function emptyState(mark, title, body, actionHtml) {
     `<div class="es-title">${title}</div><p class="es-body">${body}</p>${actionHtml || ''}</div>`;
 }
 
-const viewkitApi = { initials, avatarColor, AVATAR_COLORS, FLOOR_STATES, floorStates, floorGridHtml, floorListHtml, checkConflicts, STATUS_META, donutCss, barRowsHtml, emptyState };
+// ---------------- Money entry (Phase 1, RD-141) ----------------
+// Price and credit-allowance forms take dollars; storage stays in
+// cents. One conversion, shared by every form and unit-tested, so
+// $8.50 can never become 850 in one place and 8 in another.
+function dollarsToCents(value) {
+  const n = typeof value === 'number' ? value : Number(String(value == null ? '' : value).trim().replace(/^\$/, '').replace(/,/g, ''));
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.round(n * 100);
+}
+function centsToDollars(cents) {
+  return ((Number(cents) || 0) / 100).toFixed(2);
+}
+
+const viewkitApi = { initials, avatarColor, AVATAR_COLORS, FLOOR_STATES, floorStates, floorGridHtml, floorListHtml, checkConflicts, allergenMatchToken, dollarsToCents, centsToDollars, STATUS_META, donutCss, barRowsHtml, emptyState };
 if (typeof module !== 'undefined' && module.exports) module.exports = viewkitApi;
 if (typeof window !== 'undefined') window.ResiView = viewkitApi;

@@ -28,7 +28,7 @@ function storeSet(key, value) {
   try { localStorage.setItem(key, value); } catch { /* the session copy above carries it */ }
 }
 // [safe-storage:end]
-const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: storeGet('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: storeGet('rd-large-text') === '1', cycleSel: null, challengeToken: null, account: null, enrolling: false, resetTimer: null, codeTimer: null };
+const state = { me: null, settings: null, seats: [], party: null, cart: [], menu: [], menuAll: null, myOrders: [], floorView: 'floor', floorStates: [], lastBlocked: null, lang: storeGet('rd-lang') || 'en', selfResident: null, selfCart: [], poResident: null, poCart: [], poMenu: [], kdsTickets: [], largeText: storeGet('rd-large-text') === '1', cycleSel: null, challengeToken: null, account: null, enrolling: false, resetTimer: null, codeTimer: null, activeView: null, allergens: null, ownerGuardDismissed: false };
 const money = (cents) => `$${((cents || 0) / 100).toFixed(2)}`;
 
 // B-08: Spanish toggle for staff screens. Static screen chrome is
@@ -36,9 +36,56 @@ const money = (cents) => `$${((cents || 0) / 100).toFixed(2)}`;
 // database and stay as entered (the same honest pattern used in the
 // project's banking application).
 const I18N = {
-  en: { signin: 'Staff sign in', signin_btn: 'Sign in', family_menu: "Family menu — view this week's dishes", family_title: 'Menu for families', family_note: 'Nutrition values are entered by the facility. Items marked "not entered" have no values on file.', tab_orders: 'My orders', tab_table: 'New table', tab_residents: 'Residents', tab_preorders: 'Pre-orders', tab_handover: 'Handover', tab_menu: 'Menu', tab_staff: 'Staff & roster', tab_plans: 'Meal plans', tab_reports: 'Reports', tab_settings: 'Settings', kitchen_now: 'Kitchen right now', my_orders: 'My orders today', preorders_title: 'Pre-orders — plan a later meal', preorders_note: 'Choose a resident, a date, and a meal. A manager reviews every pre-order before it can reach the kitchen.', po_save: 'Save pre-order', po_submit: 'Save & send for manager review', po_mine: 'My pre-orders', handover_title: 'Shift handover notes', handover_new: 'New note for the next shift', handover_add: 'Add note', course: 'Course for next items', order_type: 'Order type', voice: 'Voice note / repeat', review: 'Review', send: 'Send whole order to kitchen', kds_load: 'Kitchen load', kds_tickets: 'Tickets (oldest first)', station: 'Station', venue: 'Venue', self_title: 'Order your meal', self_note: 'Find your name, pick your dishes, and send. If a dish is not right for your dietary record, a staff member will help you choose another.', self_where: 'Where will you eat?', meal: 'Meal', self_send: 'Send my order' },
-  es: { signin: 'Inicio de sesión del personal', signin_btn: 'Iniciar sesión', family_menu: 'Menú familiar — vea los platos de esta semana', family_title: 'Menú para familias', family_note: 'Los valores nutricionales los ingresa el centro. Los artículos marcados como "no ingresado" no tienen valores registrados.', tab_orders: 'Mis pedidos', tab_table: 'Mesa nueva', tab_residents: 'Residentes', tab_preorders: 'Pedidos anticipados', tab_handover: 'Entrega de turno', tab_menu: 'Menú', tab_staff: 'Personal y turnos', tab_plans: 'Planes de comida', tab_reports: 'Informes', tab_settings: 'Ajustes', kitchen_now: 'Cocina ahora', my_orders: 'Mis pedidos de hoy', preorders_title: 'Pedidos anticipados — planifique una comida', preorders_note: 'Elija un residente, una fecha y una comida. Un gerente revisa cada pedido anticipado antes de que llegue a la cocina.', po_save: 'Guardar pedido anticipado', po_submit: 'Guardar y enviar a revisión del gerente', po_mine: 'Mis pedidos anticipados', handover_title: 'Notas de entrega de turno', handover_new: 'Nueva nota para el siguiente turno', handover_add: 'Agregar nota', course: 'Tiempo para los próximos platos', order_type: 'Tipo de pedido', voice: 'Nota de voz / repetir', review: 'Revisar', send: 'Enviar todo el pedido a la cocina', kds_load: 'Carga de cocina', kds_tickets: 'Tickets (más antiguos primero)', station: 'Estación', venue: 'Lugar', self_title: 'Pida su comida', self_note: 'Encuentre su nombre, elija sus platos y envíe. Si un plato no es adecuado para su registro dietético, un miembro del personal le ayudará a elegir otro.', self_where: '¿Dónde comerá?', meal: 'Comida', self_send: 'Enviar mi pedido' },
+  en: { signin: 'Staff sign in', signin_btn: 'Sign in', family_menu: "Family menu — view this week's dishes", family_title: 'Menu for families', family_note: 'Nutrition values are entered by the facility. Items marked "not entered" have no values on file.', tab_orders: 'My orders', tab_table: 'New table', tab_residents: 'Residents', tab_preorders: 'Pre-orders', tab_handover: 'Handover', tab_menu: 'Menu', tab_staff: 'Staff & roster', tab_plans: 'Meal plans', tab_reports: 'Reports', tab_settings: 'Settings', kitchen_now: 'Kitchen right now', my_orders: 'My orders today', preorders_title: 'Pre-orders — plan a later meal', preorders_note: 'Choose a resident, a date, and a meal. A manager reviews every pre-order before it can reach the kitchen.', po_save: 'Save pre-order', po_submit: 'Save & send for manager review', po_mine: 'My pre-orders', handover_title: 'Shift handover notes', handover_new: 'New note for the next shift', handover_add: 'Add note', course: 'Course for next items', order_type: 'Order type', voice: 'Voice note / repeat', review: 'Review', send: 'Send whole order to kitchen', kds_load: 'Kitchen load', kds_tickets: 'Tickets (oldest first)', station: 'Station', venue: 'Venue', self_title: 'Order your meal', self_note: 'Find your name, pick your dishes, and send. If a dish is not right for your dietary record, a staff member will help you choose another.', self_where: 'Where will you eat?', meal: 'Meal', self_send: 'Send my order',
+    view_server: 'Server view', view_kitchen: 'Kitchen view', view_manager: 'Manager view', back: 'Back', my_account: 'My account', resident_lookup: 'Resident lookup', board86: '86 board — tap to mark sold out / back', search_resident: 'Search resident', service_date: 'Service date', your_name_apt: 'Your name or apartment number',
+    close: 'Close', cancel: 'Cancel', save: 'Save', saved: 'Saved.', remove: 'Remove', add: 'Add', dlg_ok: 'OK', loading: 'Loading…', pw_show: 'Show', pw_hide: 'Hide',
+    order_sent: 'Order sent to the kitchen.', override_sent: 'Order sent with manager override (recorded in the audit log).', popup_blocked: 'Pop-ups are blocked; allow them to print.', guest_seat: 'Guest seat', guest_name_label: 'Guest name (for example, "Guest — Mrs. Ellis’s daughter")', special_instructions: 'Special instructions', special_instructions_ph: 'For example, "sauce on the side"',
+    tables_title: 'Tables', add_table: 'Add table', edit_table: 'Edit table', delete_table: 'Delete table', table_label: 'Table label', seats_label: 'Seats', venue_label: 'Venue', shape_label: 'Shape', pos_x: 'Position X', pos_y: 'Position Y', confirm_delete_table: 'Delete this table? Tables with open parties or orders still in service cannot be deleted.', table_saved: 'Table saved.', table_deleted: 'Table deleted.',
+    owner_guard_title: 'Protect the owner account', owner_guard_body: 'This owner account could be locked out permanently: it has no recovery path yet. Add an email address and turn on two-factor sign-in, and save the recovery codes somewhere safe.', owner_missing_email: 'No email on file — password reset by email is impossible.', owner_missing_2fa: 'Two-factor sign-in is off.', owner_add_email: 'Add my email', owner_setup_2fa: 'Set up two-factor sign-in', owner_dismiss: 'Later',
+    smtp_title: 'Email delivery (SMTP)', smtp_steps_intro: 'Password-reset and security codes are emailed only when the site has mail credentials. To turn email on, the site owner adds two environment variables in Netlify — never in this app:', smtp_step1: 'In Netlify, open this site → Site settings → Environment variables.', smtp_step2: 'Add SMTP_USER with the sending mailbox address.', smtp_step3: 'Add SMTP_PASS with that mailbox’s app password.', smtp_step4: 'Redeploy the site. This screen then shows email as configured.',
+    allergen_review_title: 'Allergen tags needing review', allergen_review_none: 'Every allergen tag in use matches the shared allergen list.', allergen_review_body: 'These tags do not exactly match the shared allergen list, so they were never auto-mapped. Open the resident or dish and resolve each one by hand — keep it as a custom entry, map it, or remove it. Until then, each tag still blocks dishes carrying the same tag.',
+    dietary_title: 'Dietary record', allergies_label: 'Allergies (shared list)', severity_label: 'Severity', mild: 'Mild', moderate: 'Moderate', severe: 'Severe', custom_allergen: 'Custom allergen', custom_ph: 'e.g., cashews, mustard', diet_type_label: 'Diet type', texture_label: 'Food texture', liquid_label: 'Liquid thickness (IDDSI-aligned)', fluid_label: 'Fluid limit', fluid_ph: 'e.g., 1500 ml per day', dislikes_label: 'Dislikes', notes_label: 'Notes / other restrictions', alcohol_label: 'Alcohol allowed', last_updated: 'Last updated', by_label: 'by', needs_review: 'Needs review — not on the shared list', legacy_keep: 'Keep as-is for now', legacy_custom: 'Keep as a custom entry', legacy_remove: 'Remove it', legacy_map: 'Map to',
+    photo_for: 'Photo for', upload_photo: 'Upload photo', choose_image_first: 'Choose an image file first.', consent_required: 'Consent must be confirmed before a photo can be stored.', consent_text: 'The resident or their representative has consented to this photo being stored for identity confirmation at the table.', confirm_remove_photo: 'Remove this resident’s photo?',
+    price_dollars: 'Price (dollars)', missed_notyet: 'The cutoff for this meal has not passed yet in facility time, so nobody is flagged yet.', missed_heading: 'Missed-meal check', facility_time_title: 'Facility time', timezone_label: 'Time zone', meal_hours_title: 'Meal hours', meal_start: 'starts', meal_cutoff: 'cutoff',
+    confirm_plan_reset: 'Reset the period for ALL plan accounts? Balances return to the plan allowance.', confirm_demo_remove: 'Remove all demo data? Only the flagged demo records are deleted — your own residents, menus, and staff stay exactly as they are.', confirm_cycle_delete: 'Delete this menu cycle and all its day assignments? Menu items themselves are not deleted.', review_note_label: 'Note for the server (optional)' },
+  es: { signin: 'Inicio de sesión del personal', signin_btn: 'Iniciar sesión', family_menu: 'Menú familiar — vea los platos de esta semana', family_title: 'Menú para familias', family_note: 'Los valores nutricionales los ingresa el centro. Los artículos marcados como "no ingresado" no tienen valores registrados.', tab_orders: 'Mis pedidos', tab_table: 'Mesa nueva', tab_residents: 'Residentes', tab_preorders: 'Pedidos anticipados', tab_handover: 'Entrega de turno', tab_menu: 'Menú', tab_staff: 'Personal y turnos', tab_plans: 'Planes de comida', tab_reports: 'Informes', tab_settings: 'Ajustes', kitchen_now: 'Cocina ahora', my_orders: 'Mis pedidos de hoy', preorders_title: 'Pedidos anticipados — planifique una comida', preorders_note: 'Elija un residente, una fecha y una comida. Un gerente revisa cada pedido anticipado antes de que llegue a la cocina.', po_save: 'Guardar pedido anticipado', po_submit: 'Guardar y enviar a revisión del gerente', po_mine: 'Mis pedidos anticipados', handover_title: 'Notas de entrega de turno', handover_new: 'Nueva nota para el siguiente turno', handover_add: 'Agregar nota', course: 'Tiempo para los próximos platos', order_type: 'Tipo de pedido', voice: 'Nota de voz / repetir', review: 'Revisar', send: 'Enviar todo el pedido a la cocina', kds_load: 'Carga de cocina', kds_tickets: 'Tickets (más antiguos primero)', station: 'Estación', venue: 'Lugar', self_title: 'Pida su comida', self_note: 'Encuentre su nombre, elija sus platos y envíe. Si un plato no es adecuado para su registro dietético, un miembro del personal le ayudará a elegir otro.', self_where: '¿Dónde comerá?', meal: 'Comida', self_send: 'Enviar mi pedido',
+    view_server: 'Vista del mesero', view_kitchen: 'Vista de cocina', view_manager: 'Vista del gerente', back: 'Atrás', my_account: 'Mi cuenta', resident_lookup: 'Buscar residentes', board86: 'Tablero 86 — toque para marcar agotado / disponible', search_resident: 'Buscar residente', service_date: 'Fecha de servicio', your_name_apt: 'Su nombre o número de apartamento',
+    close: 'Cerrar', cancel: 'Cancelar', save: 'Guardar', saved: 'Guardado.', remove: 'Quitar', add: 'Agregar', dlg_ok: 'Aceptar', loading: 'Cargando…', pw_show: 'Mostrar', pw_hide: 'Ocultar',
+    order_sent: 'Pedido enviado a la cocina.', override_sent: 'Pedido enviado con autorización del gerente (registrado en el registro de auditoría).', popup_blocked: 'Las ventanas emergentes están bloqueadas; permítalas para imprimir.', guest_seat: 'Asiento de invitado', guest_name_label: 'Nombre del invitado (por ejemplo, "Invitada — la hija de la Sra. Ellis")', special_instructions: 'Instrucciones especiales', special_instructions_ph: 'Por ejemplo, "la salsa aparte"',
+    tables_title: 'Mesas', add_table: 'Agregar mesa', edit_table: 'Editar mesa', delete_table: 'Eliminar mesa', table_label: 'Etiqueta de la mesa', seats_label: 'Asientos', venue_label: 'Lugar', shape_label: 'Forma', pos_x: 'Posición X', pos_y: 'Posición Y', confirm_delete_table: '¿Eliminar esta mesa? Las mesas con grupos abiertos o pedidos en servicio no se pueden eliminar.', table_saved: 'Mesa guardada.', table_deleted: 'Mesa eliminada.',
+    owner_guard_title: 'Proteja la cuenta del propietario', owner_guard_body: 'Esta cuenta de propietario podría quedar bloqueada para siempre: aún no tiene una vía de recuperación. Agregue un correo electrónico y active la verificación en dos pasos, y guarde los códigos de recuperación en un lugar seguro.', owner_missing_email: 'No hay correo registrado — el restablecimiento por correo es imposible.', owner_missing_2fa: 'La verificación en dos pasos está desactivada.', owner_add_email: 'Agregar mi correo', owner_setup_2fa: 'Activar la verificación en dos pasos', owner_dismiss: 'Más tarde',
+    smtp_title: 'Envío de correo (SMTP)', smtp_steps_intro: 'Los códigos de restablecimiento y de seguridad solo se envían cuando el sitio tiene credenciales de correo. Para activar el correo, el propietario del sitio agrega dos variables de entorno en Netlify — nunca en esta aplicación:', smtp_step1: 'En Netlify, abra este sitio → Configuración del sitio → Variables de entorno.', smtp_step2: 'Agregue SMTP_USER con la dirección del buzón de envío.', smtp_step3: 'Agregue SMTP_PASS con la contraseña de aplicación de ese buzón.', smtp_step4: 'Vuelva a desplegar el sitio. Esta pantalla mostrará entonces el correo como configurado.',
+    allergen_review_title: 'Etiquetas de alérgenos por revisar', allergen_review_none: 'Todas las etiquetas de alérgenos en uso coinciden con la lista compartida de alérgenos.', allergen_review_body: 'Estas etiquetas no coinciden exactamente con la lista compartida de alérgenos, por lo que nunca se asignaron automáticamente. Abra el residente o el plato y resuelva cada una a mano: consérvela como entrada personalizada, asígnela o elimínela. Mientras tanto, cada etiqueta sigue bloqueando los platos que llevan la misma etiqueta.',
+    dietary_title: 'Registro dietético', allergies_label: 'Alergias (lista compartida)', severity_label: 'Gravedad', mild: 'Leve', moderate: 'Moderada', severe: 'Grave', custom_allergen: 'Alérgeno personalizado', custom_ph: 'p. ej., anacardos, mostaza', diet_type_label: 'Tipo de dieta', texture_label: 'Textura de los alimentos', liquid_label: 'Espesor de líquidos (alineado con IDDSI)', fluid_label: 'Límite de líquidos', fluid_ph: 'p. ej., 1500 ml al día', dislikes_label: 'No le gusta', notes_label: 'Notas / otras restricciones', alcohol_label: 'Alcohol permitido', last_updated: 'Última actualización', by_label: 'por', needs_review: 'Por revisar — no está en la lista compartida', legacy_keep: 'Conservar tal cual por ahora', legacy_custom: 'Conservar como entrada personalizada', legacy_remove: 'Eliminarla', legacy_map: 'Asignar a',
+    photo_for: 'Foto de', upload_photo: 'Subir foto', choose_image_first: 'Primero elija un archivo de imagen.', consent_required: 'Debe confirmarse el consentimiento antes de guardar una foto.', consent_text: 'El residente o su representante ha consentido que esta foto se guarde para confirmar su identidad en la mesa.', confirm_remove_photo: '¿Eliminar la foto de este residente?',
+    price_dollars: 'Precio (dólares)', missed_notyet: 'La hora límite de esta comida aún no ha pasado en la hora del centro, así que todavía no se marca a nadie.', missed_heading: 'Control de comidas perdidas', facility_time_title: 'Hora del centro', timezone_label: 'Zona horaria', meal_hours_title: 'Horario de comidas', meal_start: 'empieza', meal_cutoff: 'límite',
+    confirm_plan_reset: '¿Restablecer el período para TODAS las cuentas de planes? Los saldos vuelven a la asignación del plan.', confirm_demo_remove: '¿Eliminar todos los datos de demostración? Solo se eliminan los registros marcados como demostración — sus propios residentes, menús y personal quedan exactamente como están.', confirm_cycle_delete: '¿Eliminar este ciclo de menú y todas sus asignaciones de días? Los platos en sí no se eliminan.', review_note_label: 'Nota para el mesero (opcional)' },
 };
+// Phase 1 (RD-138): server error strings the client shows raw are
+// mapped here, so a Spanish session never surfaces an English error.
+const ERR_ES = {
+  'Sign in required.': 'Es necesario iniciar sesión.',
+  'Demo visitor accounts are read-only. Sign in with a staff account to make changes.': 'Las cuentas de visitante de demostración son de solo lectura. Inicie sesión con una cuenta del personal para hacer cambios.',
+  'Hard stop: this order conflicts with a resident dietary record or meal plan. A manager override is required.': 'Bloqueo de seguridad: este pedido entra en conflicto con el registro dietético o el plan de comidas de un residente. Se requiere la autorización de un gerente.',
+  'Add at least one item before sending.': 'Agregue al menos un plato antes de enviar.',
+  'This party has already been sent.': 'Este grupo ya fue enviado.',
+  'Resident not found.': 'Residente no encontrado.',
+  'Menu item not found.': 'Plato no encontrado.',
+  'Table not found.': 'Mesa no encontrada.',
+  'Your current password is not correct.': 'Su contraseña actual no es correcta.',
+  'That code is not correct. Check the code in your authenticator app and try again.': 'Ese código no es correcto. Revise el código en su aplicación de autenticación e inténtelo de nuevo.',
+  'label is required.': 'La etiqueta es obligatoria.',
+  'first_name, last_name and apartment_number are required.': 'Se requieren nombre, apellido y número de apartamento.',
+  'name, meal_period and category are required.': 'Se requieren nombre, comida y categoría.',
+};
+function t(key) {
+  const dict = I18N[state.lang] || I18N.en;
+  return dict[key] || I18N.en[key] || key;
+}
+function localizeError(message) {
+  if (state.lang === 'es' && ERR_ES[message]) return ERR_ES[message];
+  return message;
+}
 function applyLang() {
   const dict = I18N[state.lang] || I18N.en;
   document.querySelectorAll('[data-i18n]').forEach((el) => { if (dict[el.dataset.i18n]) el.textContent = dict[el.dataset.i18n]; });
@@ -69,8 +116,113 @@ async function api(path, options = {}) {
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const err = new Error(data.error || `Request failed (${res.status})`); err.status = res.status; err.data = data; throw err; }
+  if (!res.ok) { const err = new Error(localizeError(data.error || `Request failed (${res.status})`)); err.status = res.status; err.data = data; throw err; }
   return data;
+}
+// Phase 1 (RD-139): date rendering that can never print "Invalid
+// Date" — the My Account session list once rendered a field the API
+// does not send. Unknown or unparseable values render as an em dash.
+function fmtDateTime(v) {
+  if (!v) return '—';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return '—';
+  const tz = state.settings && state.settings.timezone;
+  try { return d.toLocaleString(undefined, tz ? { timeZone: tz } : {}); }
+  catch { return d.toLocaleString(); }
+}
+// Phase 1 (RD-128): the shared allergen list comes from the API —
+// the client keeps no second copy of it.
+async function ensureAllergens() {
+  if (!state.allergens) {
+    try { state.allergens = (await api('/allergens')).allergens || []; }
+    catch { state.allergens = []; }
+  }
+  return state.allergens;
+}
+function allergenName(a) { return state.lang === 'es' ? a.es : a.en; }
+
+// ---------------- Phase 1: in-app dialogs & toasts (RD-129) --------
+// Every interaction that used a browser dialog now goes through this
+// one modal system: focus moves into the dialog on open, Tab stays
+// inside it, Escape closes it, and focus returns to the opener.
+// Toasts carry the one-line confirmations and errors.
+function toast(message, kind = 'info', ms = 4500) {
+  const root = $('toast-root');
+  if (!root) return;
+  const el = document.createElement('div');
+  el.className = `toast${kind === 'error' ? ' error' : ''}`;
+  el.innerHTML = `<span>${esc(message)}</span><button type="button" aria-label="${esc(t('close'))}">✕</button>`;
+  el.querySelector('button').addEventListener('click', () => el.remove());
+  root.appendChild(el);
+  setTimeout(() => { if (el.isConnected) el.remove(); }, ms);
+}
+function openDialog({ title, bodyHtml, actions, onAction, wide }) {
+  const root = $('dlg-root');
+  const opener = document.activeElement;
+  return new Promise((resolve) => {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'dlg-backdrop';
+    backdrop.innerHTML = `<div class="dlg-card" role="dialog" aria-modal="true" aria-label="${esc(title)}" ${wide ? 'style="max-width:760px"' : ''}>
+      <h2>${esc(title)}</h2><div class="dlg-body">${bodyHtml}</div>
+      <div class="dlg-actions">${(actions || [{ id: 'ok', label: t('dlg_ok'), cls: 'primary' }]).map((a) => `<button type="button" class="btn ${a.cls || ''}" data-dlg-action="${esc(a.id)}">${esc(a.label)}</button>`).join('')}</div></div>`;
+    root.appendChild(backdrop);
+    const card = backdrop.querySelector('.dlg-card');
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener('keydown', onKey, true);
+      backdrop.remove();
+      if (opener && opener.focus) opener.focus();
+      resolve(result);
+    };
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); finish(null); return; }
+      if (ev.key === 'Tab') {
+        const focusables = [...card.querySelectorAll('button, input, select, textarea, [tabindex]')].filter((el) => !el.disabled && el.offsetParent !== null);
+        if (!focusables.length) return;
+        const first = focusables[0]; const last = focusables[focusables.length - 1];
+        if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+        else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    backdrop.addEventListener('mousedown', (ev) => { if (ev.target === backdrop) finish(null); });
+    card.querySelectorAll('[data-dlg-action]').forEach((btn) => btn.addEventListener('click', async () => {
+      const id = btn.dataset.dlgAction;
+      if (onAction) {
+        const keep = await onAction(id, card);
+        if (keep === false) return; // validation failed — stay open
+      }
+      finish(id);
+    }));
+    const firstInput = card.querySelector('input, select, textarea');
+    (firstInput || card.querySelector('[data-dlg-action]')).focus();
+  });
+}
+async function dlgConfirm(message, { title = '', confirmLabel = null, danger = false } = {}) {
+  const res = await openDialog({
+    title: title || t('dlg_ok'),
+    bodyHtml: `<p>${esc(message)}</p>`,
+    actions: [
+      { id: 'yes', label: confirmLabel || t('dlg_ok'), cls: danger ? 'danger' : 'primary' },
+      { id: 'no', label: t('cancel'), cls: '' },
+    ],
+  });
+  return res === 'yes';
+}
+async function dlgPrompt({ title, label, value = '', placeholder = '' }) {
+  let result = null;
+  await openDialog({
+    title,
+    bodyHtml: `<label>${esc(label)} <input id="dlg-prompt-input" value="${esc(value)}" placeholder="${esc(placeholder)}"></label>`,
+    actions: [
+      { id: 'ok', label: t('dlg_ok'), cls: 'primary' },
+      { id: 'cancel', label: t('cancel'), cls: '' },
+    ],
+    onAction: (id, card) => { if (id === 'ok') result = card.querySelector('#dlg-prompt-input').value; },
+  });
+  return result;
 }
 // Wave 11: in-flight affordance for the buttons whose request gates a
 // whole screen (sign-in, Send). A slow response must never look like
@@ -215,13 +367,45 @@ async function boot() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 function showLogin() {
+  $('boot-loading').hidden = true;
   $('view-login').hidden = false; $('view-server').hidden = true; $('view-kitchen').hidden = true; $('view-manager').hidden = true; $('view-self').hidden = true; $('view-account').hidden = true;
+  $('view-switcher').hidden = true; $('owner-guard').hidden = true;
   $('signout').hidden = true; $('account-btn').hidden = true; $('demo-badge').hidden = true; $('who').textContent = '';
   state.challengeToken = null;
   $('totp-box').hidden = true; $('login-box').hidden = false;
 }
+// Phase 1 (RD-132): the three staff surfaces are separate views —
+// exactly one is visible at a time. Managers (and the read-only demo
+// visitor, for exploration) switch between them; every other role
+// is locked to its own view here in the client, and the API keeps
+// enforcing the same boundaries server-side.
+const ROLE_VIEWS = {
+  server: ['server'], kitchen: ['kitchen'], kiosk: ['self'],
+  manager: ['server', 'kitchen', 'manager'], demo: ['server', 'kitchen', 'manager'],
+};
+function defaultViewFor(role) {
+  if (role === 'manager') return 'manager';
+  if (role === 'kitchen') return 'kitchen';
+  if (role === 'kiosk') return 'self';
+  return 'server';
+}
+function showView(name) {
+  if (!state.me) return;
+  const allowed = ROLE_VIEWS[state.me.role] || ['server'];
+  if (!allowed.includes(name)) name = defaultViewFor(state.me.role);
+  state.activeView = name;
+  for (const v of ['server', 'kitchen', 'manager', 'self']) {
+    const el = $(`view-${v}`);
+    if (el) el.hidden = v !== name;
+  }
+  $('view-account').hidden = true;
+  document.querySelectorAll('#view-switcher .vs-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+  if (name === 'server') { loadServerHome(); loadTables(); }
+  if (name === 'kitchen') loadKitchen();
+  if (name === 'manager') loadManagerHome();
+}
 function showApp() {
-  $('view-login').hidden = true; $('signout').hidden = false;
+  $('view-login').hidden = true; $('boot-loading').hidden = true; $('signout').hidden = false;
   $('who').textContent = `${state.me.full_name} · ${state.me.role}`;
   const role = state.me.role;
   // Wave 15: the demo visitor explores the same screens read-only
@@ -230,20 +414,44 @@ function showApp() {
   const isDemo = role === 'demo';
   $('demo-badge').hidden = !isDemo;
   $('account-btn').hidden = isDemo;
-  $('view-account').hidden = true;
-  $('view-server').hidden = !(role === 'server' || role === 'manager' || isDemo);
-  $('view-kitchen').hidden = !(role === 'kitchen' || role === 'manager' || isDemo);
-  $('view-manager').hidden = !(role === 'manager' || isDemo);
-  $('view-self').hidden = role !== 'kiosk';
-  document.querySelectorAll('#view-server .tab').forEach((t) => { t.hidden = isDemo && ['party', 'preorders', 'handover'].includes(t.dataset.tab); });
-  document.querySelectorAll('#view-manager .tab').forEach((t) => { t.hidden = isDemo && ['staff', 'cycles', 'plans', 'preorders', 'features', 'settings'].includes(t.dataset.mtab); });
+  $('view-switcher').hidden = !(role === 'manager' || isDemo);
+  document.querySelectorAll('#view-server .tab').forEach((tb) => { tb.hidden = isDemo && ['party', 'preorders', 'handover'].includes(tb.dataset.tab); });
+  document.querySelectorAll('#view-manager .tab').forEach((tb) => { tb.hidden = isDemo && ['staff', 'cycles', 'plans', 'preorders', 'features', 'settings'].includes(tb.dataset.mtab); });
   const kds86 = $('kds-86');
   if (kds86 && kds86.closest('.card')) kds86.closest('.card').hidden = isDemo;
   applyFeatures();
-  if (role === 'server' || role === 'manager' || isDemo) { loadServerHome(); loadTables(); }
-  if (role === 'kitchen' || role === 'manager' || isDemo) loadKitchen();
-  if (role === 'manager' || isDemo) loadManagerHome();
+  showView(state.activeView && (ROLE_VIEWS[role] || []).includes(state.activeView) ? state.activeView : defaultViewFor(role));
+  renderOwnerGuard();
 }
+// Phase 1 (RD-134): the owner-protection prompt. Shown only to the
+// owner account, only while it has no email or 2FA off — the two
+// facts /me now reports. It surfaces the Wave 15 machinery (My
+// Account email + 2FA enrollment); it builds nothing new.
+function renderOwnerGuard() {
+  const box = $('owner-guard');
+  if (!box) return;
+  const me = state.me;
+  const missing = [];
+  if (me && me.is_owner) {
+    if (!me.email) missing.push(t('owner_missing_email'));
+    if (!me.totp_enabled) missing.push(t('owner_missing_2fa'));
+  }
+  if (!missing.length || state.ownerGuardDismissed) { box.hidden = true; box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="og-card"><h2>⚠ ${esc(t('owner_guard_title'))}</h2>
+    <p>${esc(t('owner_guard_body'))}</p>
+    <ul>${missing.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
+    <div class="row">
+      ${!me.email ? `<button class="btn primary" id="og-email">${esc(t('owner_add_email'))}</button>` : ''}
+      ${!me.totp_enabled ? `<button class="btn primary" id="og-2fa">${esc(t('owner_setup_2fa'))}</button>` : ''}
+      <button class="btn" id="og-dismiss">${esc(t('owner_dismiss'))}</button>
+    </div></div>`;
+  box.hidden = false;
+  const goAccount = () => $('account-btn').click();
+  const emailBtn = $('og-email'); if (emailBtn) emailBtn.addEventListener('click', goAccount);
+  const tfaBtn = $('og-2fa'); if (tfaBtn) tfaBtn.addEventListener('click', goAccount);
+  $('og-dismiss').addEventListener('click', () => { state.ownerGuardDismissed = true; box.hidden = true; });
+}
+document.querySelectorAll('#view-switcher .vs-btn').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
 function afterSignIn() {
   // Wave 11: the first screens do not wait for settings. Show the
   // app as soon as sign-in lands; settings (demo banner, feature
@@ -254,6 +462,9 @@ function afterSignIn() {
     if (s.demo_data) $('demo-banner').hidden = false;
     applyFeatures();
   }).catch(() => { /* feature defaults stay on; settings retry on next load */ });
+  // Phase 1 (RD-134): the sign-in response carries no email / 2FA
+  // facts; refresh /me so the owner-protection prompt can decide.
+  api('/me').then((m) => { state.me = { ...state.me, ...m }; renderOwnerGuard(); }).catch(() => {});
 }
 $('login-btn').addEventListener('click', async () => {
   const btn = $('login-btn');
@@ -300,6 +511,12 @@ $('account-btn').addEventListener('click', () => {
   for (const v of ['view-server', 'view-kitchen', 'view-manager', 'view-self']) $(v).hidden = true;
   $('view-account').hidden = false;
   loadMyAccount();
+});
+// Phase 1 (RD-139): My Account gets its way back — to the view the
+// user came from.
+$('account-back').addEventListener('click', () => {
+  $('view-account').hidden = true;
+  showView(state.activeView || defaultViewFor(state.me.role));
 });
 $('signout').addEventListener('click', async () => { await api('/logout', { method: 'POST' }); location.reload(); });
 
@@ -450,7 +667,7 @@ async function loadMyAccount() {
     $('account-totp-on-box').hidden = !a.totp_enabled;
     $('account-totp-codes-left').textContent = a.totp_enabled ? `${a.recovery_codes_remaining} recovery code${a.recovery_codes_remaining === 1 ? '' : 's'} left unused.` : '';
     $('account-sessions').innerHTML = a.sessions.length
-      ? a.sessions.map((s) => `<div class="result-row"><div>${s.current ? '<strong>This session (this device)</strong>' : 'Another session'}<br><span class="muted">Signed in ${esc(new Date(s.created_at).toLocaleString())} · last active ${esc(new Date(s.last_seen_at).toLocaleString())}</span></div></div>`).join('')
+      ? a.sessions.map((s) => `<div class="result-row"><div>${s.current ? '<strong>This session (this device)</strong>' : 'Another session'}<br><span class="muted">Signed in ${esc(fmtDateTime(s.created_at))} · runs until ${esc(fmtDateTime(s.expires_at))}</span></div></div>`).join('')
       : '<p class="muted">No sessions on file.</p>';
   } catch (e) { $('account-profile').textContent = e.message; }
 }
@@ -459,6 +676,7 @@ $('account-email-btn').addEventListener('click', async () => {
   try {
     const r = await api('/my-account/email', { method: 'POST', body: { email: $('account-email').value.trim() } });
     if (state.me) state.me.email = r.email;
+    renderOwnerGuard();
     msg.textContent = r.email ? 'Email saved. Password reset codes will go to this address.' : 'Email cleared. Password reset by email is now unavailable for your account.';
   } catch (e) { msg.textContent = e.message; }
 });
@@ -554,7 +772,7 @@ function bindPasswordTools() {
       if (!input) return;
       const show = input.type === 'password';
       input.type = show ? 'text' : 'password';
-      btn.textContent = show ? 'Hide' : 'Show';
+      btn.textContent = show ? t('pw_hide') : t('pw_show');
     });
   });
   document.querySelectorAll('[data-pw-meter]').forEach((box) => {
@@ -598,6 +816,7 @@ $('lang-toggle').addEventListener('click', () => {
   state.lang = state.lang === 'en' ? 'es' : 'en';
   storeSet('rd-lang', state.lang);
   applyLang();
+  renderOwnerGuard();
 });
 $('text-toggle').addEventListener('click', () => {
   state.largeText = !state.largeText;
@@ -632,7 +851,7 @@ function bindOrderCardActions(root) {
     try {
       await api(`/orders/${orderId}/feedback`, { method: 'POST', body: { rating: Number(rating), comment: input ? input.value : '' } });
       loadServerHome();
-    } catch (e) { alert(e.message); }
+    } catch (e) { toast(e.message, 'error'); }
   }));
 }
 
@@ -724,13 +943,13 @@ async function toggleChecks(orderId) {
       try {
         await api(`/orders/${orderId}/checks/settle`, { method: 'POST', body: { check_key: b.dataset.key, method: sel ? sel.value : 'card' } });
         box.innerHTML = ''; toggleChecks(orderId);
-      } catch (e) { alert(e.message); }
+      } catch (e) { toast(e.message, 'error'); }
     }));
   } catch (e) { box.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
 }
 async function advanceStatus(orderId, to) {
   try { await api(`/orders/${orderId}/status`, { method: 'POST', body: { to } }); loadServerHome(); loadKitchen(); }
-  catch (e) { alert(e.message); }
+  catch (e) { toast(e.message, 'error'); }
 }
 
 // ---------------- Server: lookup ----------------
@@ -775,10 +994,10 @@ $('seat-search').addEventListener('input', () => {
     }));
   }, 200);
 });
-$('seat-add-guest').addEventListener('click', () => {
-  const name = prompt('Guest name (for example, "Guest — Mrs. Ellis’s daughter"):');
-  if (!name) return;
-  state.seats.push({ resident_id: null, guest_label: name, label: `${name} (Guest)` });
+$('seat-add-guest').addEventListener('click', async () => {
+  const name = await dlgPrompt({ title: t('guest_seat'), label: t('guest_name_label') });
+  if (!name || !name.trim()) return;
+  state.seats.push({ resident_id: null, guest_label: name.trim(), label: `${name.trim()} (Guest)` });
   renderSeats();
 });
 $('seat-add').addEventListener('click', () => { $('seat-search').focus(); });
@@ -941,9 +1160,9 @@ function renderReview() {
     ? `Nutrition (facility-entered values): ${totals.calories} cal · sodium ${totals.sodium_mg} mg · sugar ${totals.sugar_g} g · protein ${totals.protein_g} g${complete ? '' : ' — some items have no values entered, so totals are partial.'}`
     : '';
   document.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => { state.cart.splice(Number(b.dataset.del), 1); renderReview(); renderSeatRail(); }));
-  document.querySelectorAll('[data-note]').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-note]').forEach((b) => b.addEventListener('click', async () => {
     const c = state.cart[Number(b.dataset.note)];
-    const note = prompt('Special instructions (for example, "sauce on the side"):', c.special_instructions || '');
+    const note = await dlgPrompt({ title: t('special_instructions'), label: t('special_instructions'), value: c.special_instructions || '', placeholder: t('special_instructions_ph') });
     if (note !== null) { c.special_instructions = note; renderReview(); }
   }));
 }
@@ -989,7 +1208,7 @@ $('order-send').addEventListener('click', async () => {
   setBusy(btn, true, state.lang === 'es' ? 'Enviando…' : 'Sending…');
   try {
     await sendOrder(null);
-    alert('Order sent to the kitchen.');
+    toast(t('order_sent'));
     state.cart = []; state.party = null; state.seats = [];
     $('order-card').hidden = true; renderSeats();
     document.querySelector('[data-tab="home"]').click(); loadServerHome();
@@ -1001,18 +1220,19 @@ $('order-send').addEventListener('click', async () => {
     } else { $('order-error').textContent = e.message; }
   } finally { setBusy(btn, false); }
 });
-$('override-cancel').addEventListener('click', () => { $('override-modal').hidden = true; });
+$('override-cancel').addEventListener('click', () => { $('override-modal').hidden = true; $('override-error').textContent = ''; });
 $('override-confirm').addEventListener('click', async () => {
   const btn = $('override-confirm');
+  $('override-error').textContent = '';
   setBusy(btn, true, 'Sending…');
   try {
     await sendOrder({ login_name: $('override-login').value.trim(), password: $('override-pass').value });
     $('override-modal').hidden = true;
-    alert('Order sent with manager override (recorded in the audit log).');
+    toast(t('override_sent'));
     state.cart = []; state.party = null; state.seats = [];
     $('order-card').hidden = true; renderSeats();
     document.querySelector('[data-tab="home"]').click(); loadServerHome();
-  } catch (e) { alert(e.message); }
+  } catch (e) { $('override-error').textContent = e.message; }
   finally { setBusy(btn, false); }
 });
 
@@ -1074,14 +1294,14 @@ async function loadKitchen() {
   document.querySelectorAll('[data-fire]').forEach((b) => b.addEventListener('click', async () => {
     const [id, course] = b.dataset.fire.split(':');
     try { await api(`/orders/${id}/fire-course`, { method: 'POST', body: { course: Number(course) } }); loadKitchen(); }
-    catch (e) { alert(e.message); }
+    catch (e) { toast(e.message, 'error'); }
   }));
   document.querySelectorAll('[data-print]').forEach((b) => b.addEventListener('click', () => printTicket(b.dataset.print)));
   const menu = await menuP;
   $('kds-86').innerHTML = menu.map((i) => `<button class="btn small kds-86btn ${i.is_86d ? 'danger' : ''}" data-86="${i.id}:${i.is_86d ? '0' : '1'}">${esc(i.name)} (${esc(i.meal_period)})${i.is_86d ? ' — 86’d' : ''}</button>`).join(' ');
   document.querySelectorAll('[data-86]').forEach((b) => b.addEventListener('click', async () => {
     const [id, val] = b.dataset['86'].split(':');
-    await api(`/menu/${id}`, { method: 'PATCH', body: { is_86d: val === '1' } }).catch((e) => alert(e.message));
+    await api(`/menu/${id}`, { method: 'PATCH', body: { is_86d: val === '1' } }).catch((e) => toast(e.message, 'error'));
     loadKitchen();
   }));
   await loadP;
@@ -1097,7 +1317,7 @@ function printTicket(orderId) {
   const o = state.kdsTickets.find((t) => t.id === orderId);
   if (!o) return;
   const w = window.open('', '_blank', 'width=460,height=680');
-  if (!w) { alert('Pop-ups are blocked; allow them to print a ticket.'); return; }
+  if (!w) { toast(t('popup_blocked'), 'error'); return; }
   const isAllergyItem = (i) => i.resident_allergies && i.resident_allergies.length && i.allergen_tags.some((a) => i.resident_allergies.includes(a));
   const allergyItems = o.items.filter(isAllergyItem);
   const banner = allergyItems.length
@@ -1161,7 +1381,7 @@ async function loadGettingStarted() {
     api('/demo-data').catch(() => null),
   ]);
   if (!gs) { box.innerHTML = ''; return; }
-  const tabFor = { residents: 'residents', menu: 'menu', staff: 'staff', first_order: 'home' };
+  const tabFor = { residents: 'residents', menu: 'menu', tables: 'settings', staff: 'staff', first_order: 'home' };
   const stepsHtml = gs.steps.map((s) => `<div class="gs-step ${s.done ? 'done' : ''}">
       <span class="gs-mark">${s.done ? icon('check') : ''}</span>
       <div class="gs-main"><div class="gs-label">${esc(s.label)}${s.done ? ` <span class="muted">(${s.count})</span>` : ''}</div>
@@ -1202,7 +1422,7 @@ async function loadGettingStarted() {
   });
   const removeBtn = $('demo-remove');
   if (removeBtn) removeBtn.addEventListener('click', async () => {
-    if (!confirm('Remove all demo data? Only the flagged demo records are deleted — your own residents, menus, and staff stay exactly as they are.')) return;
+    if (!(await dlgConfirm(t('confirm_demo_remove'), { title: t('remove'), danger: true, confirmLabel: t('remove') }))) return;
     removeBtn.disabled = true;
     $('demo-msg').textContent = 'Removing demo data…';
     try {
@@ -1253,7 +1473,7 @@ async function loadCycles() {
   box.innerHTML = `<h2>Menu cycles</h2>
     <p class="muted">Plan a rotating menu once, and the dining room runs on it: while a cycle is <strong>active</strong>, the menu on order entry, the kitchen screen, the family menu, and the dining-room board for each day comes from that day's slots. Dishes not assigned to a day do not appear that day. Dietary hard stops and meal-plan rules apply to cycle dishes exactly as they do to the full menu.</p>
     <h3>Create a cycle</h3>
-    <div class="row"><input id="cy-name" placeholder="Cycle name (e.g., Spring rotation)"><label>Length <select id="cy-weeks">${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n} week${n > 1 ? 's' : ''}</option>`).join('')}</select></label><label>Starts <input id="cy-start" type="date" value="${today}"></label></div>
+    <div class="row"><label>Cycle name <input id="cy-name" placeholder="Cycle name (e.g., Spring rotation)"></label><label>Length <select id="cy-weeks">${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n} week${n > 1 ? 's' : ''}</option>`).join('')}</select></label><label>Starts <input id="cy-start" type="date" value="${today}"></label></div>
     <button class="btn primary" id="cy-create">Create cycle</button> <span id="cy-msg" class="muted"></span>
     ${cycleList.length ? `<h3>Your cycles</h3>` + cycleList.map((c) => `<div class="result-row"><div><strong>${esc(c.name)}</strong> · ${c.length_weeks} week(s) · starts ${esc(c.start_date)} · ${c.slots.reduce((a, s) => a + s.menu_item_ids.length, 0)} dish assignment(s) ${c.active ? '<span class="badge">Active — the dining room is running on this cycle</span>' : ''}</div>
       <span><button class="btn small" data-cy-edit="${c.id}">${sel && sel.id === c.id ? 'Editing below' : 'Edit days'}</button>
@@ -1281,12 +1501,12 @@ async function loadCycles() {
   box.querySelectorAll('[data-cy-active]').forEach((b) => b.addEventListener('click', async () => {
     const [id, val] = b.dataset.cyActive.split(':');
     try { await api(`/menu-cycles/${id}`, { method: 'PATCH', body: { active: val === '1' } }); loadCycles(); }
-    catch (e) { alert(e.message); }
+    catch (e) { toast(e.message, 'error'); }
   }));
   box.querySelectorAll('[data-cy-del]').forEach((b) => b.addEventListener('click', async () => {
-    if (!confirm('Delete this menu cycle and all its day assignments? Menu items themselves are not deleted.')) return;
+    if (!(await dlgConfirm(t('confirm_cycle_delete'), { title: t('remove'), danger: true, confirmLabel: t('remove') }))) return;
     try { await api(`/menu-cycles/${b.dataset.cyDel}`, { method: 'DELETE' }); if (state.cycleSel === b.dataset.cyDel) state.cycleSel = null; loadCycles(); }
-    catch (e) { alert(e.message); }
+    catch (e) { toast(e.message, 'error'); }
   }));
   box.querySelectorAll('[data-cy-save]').forEach((b) => b.addEventListener('click', async () => {
     const [day, period] = b.dataset.cySave.split(':');
@@ -1296,7 +1516,7 @@ async function loadCycles() {
       await api(`/menu-cycles/${sel.id}/slots`, { method: 'PUT', body: { day_index: Number(day), meal_period: period, menu_item_ids: ids } });
       b.textContent = 'Saved ✓';
       setTimeout(loadCycles, 600);
-    } catch (e) { alert(e.message); }
+    } catch (e) { toast(e.message, 'error'); }
   }));
   const prevBtn = $('cy-preview');
   if (prevBtn) prevBtn.addEventListener('click', async () => {
@@ -1336,15 +1556,176 @@ async function loadFeatures() {
   }));
 }
 
+// ---------------- Phase 1: shared allergen checklist UI (RD-128) --
+// One checklist renderer for the dietary form and the menu form,
+// fed by GET /allergens — the client keeps no second copy of the
+// list. Custom entries are added as rows and travel as
+// 'custom:<text>' tokens, exactly as the server stores them.
+function severityOptions(selected) {
+  return ['mild', 'moderate', 'severe'].map((sv) => `<option value="${sv}" ${selected === sv ? 'selected' : ''}>${esc(t(sv))}</option>`).join('');
+}
+function customAllergenRowHtml(text, severity, withSeverity) {
+  return `<div class="allergen-row custom-row"><span class="al-name">${esc(text)}</span>` +
+    (withSeverity ? `<label>${esc(t('severity_label'))} <select data-custom-sev="${esc(text)}">${severityOptions(severity || 'moderate')}</select></label>` : '') +
+    `<input type="hidden" data-custom-token="${esc(text)}"><button type="button" class="btn small" data-custom-remove="${esc(text)}">${esc(t('remove'))}</button></div>`;
+}
+function allergenChecklistHtml(prefix, selected, withSeverity) {
+  const list = state.allergens || [];
+  const sel = new Set(selected || []);
+  const sevMap = {};
+  const rows = list.map((a, i) => `<div class="allergen-row"><input type="checkbox" id="${prefix}-al-${i}" data-al-id="${esc(a.id)}" ${sel.has(a.id) ? 'checked' : ''}><label for="${prefix}-al-${i}" class="al-name">${esc(allergenName(a))}</label>` +
+    (withSeverity ? `<label>${esc(t('severity_label'))} <select data-sev-for="${esc(a.id)}">${severityOptions((selected && selected.__sev && selected.__sev[a.id]) || 'moderate')}</select></label>` : '') + '</div>').join('');
+  for (const det of (selected && selected.__details) || []) sevMap[det.allergen] = det.severity;
+  const customs = (selected || []).filter((x) => typeof x === 'string' && x.startsWith('custom:'));
+  const customRows = customs.map((tok) => customAllergenRowHtml(tok.slice('custom:'.length), sevMap[tok], withSeverity)).join('');
+  return `<div class="allergen-grid" id="${prefix}-grid">${rows}</div><div id="${prefix}-customs">${customRows}</div>
+    <div class="row"><label>${esc(t('custom_allergen'))} <input id="${prefix}-custom-new" placeholder="${esc(t('custom_ph'))}"></label><button type="button" class="btn" id="${prefix}-custom-add">${esc(t('add'))}</button></div>`;
+}
+function wireAllergenChecklist(prefix, root, withSeverity) {
+  const wireRemoves = () => root.querySelectorAll('[data-custom-remove]').forEach((b) => b.addEventListener('click', () => { const row = b.closest('.custom-row'); if (row) row.remove(); }));
+  wireRemoves();
+  const addBtn = root.querySelector(`#${prefix}-custom-add`);
+  if (addBtn) addBtn.addEventListener('click', () => {
+    const input = root.querySelector(`#${prefix}-custom-new`);
+    const text = (input.value || '').trim().toLowerCase();
+    if (!text) return;
+    root.querySelector(`#${prefix}-customs`).insertAdjacentHTML('beforeend', customAllergenRowHtml(text, 'moderate', withSeverity));
+    wireRemoves();
+    input.value = '';
+  });
+}
+function readAllergenChecklist(root) {
+  const tokens = []; const details = [];
+  root.querySelectorAll('[data-al-id]').forEach((cb) => {
+    if (!cb.checked) return;
+    tokens.push(cb.dataset.alId);
+    const sev = root.querySelector(`[data-sev-for="${CSS.escape(cb.dataset.alId)}"]`);
+    if (sev) details.push({ allergen: cb.dataset.alId, severity: sev.value });
+  });
+  root.querySelectorAll('[data-custom-token]').forEach((h) => {
+    const text = h.dataset.customToken;
+    tokens.push(`custom:${text}`);
+    const sev = root.querySelector(`[data-custom-sev="${CSS.escape(text)}"]`);
+    if (sev) details.push({ allergen: `custom:${text}`, severity: sev.value });
+  });
+  return { tokens, details };
+}
+
+// ---------------- Phase 1: the dietary form (RD-133) ----------------
+const DIET_TYPES = ['regular', 'diabetic', 'low-sodium', 'renal', 'low-fat', 'heart-healthy'];
+const TEXTURES = ['regular', 'mechanical soft', 'pureed'];
+// Liquid thickness uses IDDSI-aligned descriptors so the Phase 2
+// IDDSI mapping attaches to these exact values later; the facility
+// confirms the level per resident — nothing here certifies anything.
+const LIQUID_LEVELS = [['', 'Not set'], ['thin', 'Thin — IDDSI 0'], ['slightly thick', 'Slightly thick — IDDSI 1'], ['mildly thick', 'Mildly thick — IDDSI 2'], ['moderately thick', 'Moderately thick — IDDSI 3'], ['extremely thick', 'Extremely thick — IDDSI 4']];
+async function openDietaryForm(residentId) {
+  await ensureAllergens();
+  const r = await api(`/residents/${residentId}`).catch(() => null);
+  if (!r) { toast('Resident not found.', 'error'); return; }
+  const d = r.dietary || {};
+  const sev = {}; for (const det of d.allergy_details || []) sev[det.allergen] = det.severity;
+  const selected = [...(d.allergies || [])];
+  selected.__sev = sev; selected.__details = d.allergy_details || [];
+  const canonicalIds = new Set((state.allergens || []).map((a) => a.id));
+  const legacy = (d.allergies || []).filter((a) => !canonicalIds.has(a) && !String(a).startsWith('custom:'));
+  const updatedLine = d.updated_at
+    ? `<p class="muted">${esc(t('last_updated'))} ${esc(fmtDateTime(d.updated_at))}${d.updated_by_name ? ` ${esc(t('by_label'))} ${esc(d.updated_by_name)}` : ''}</p>`
+    : '<p class="muted">No dietary record on file yet.</p>';
+  const bodyHtml = `${updatedLine}
+    <h3>${esc(t('allergies_label'))}</h3>
+    ${allergenChecklistHtml('df', selected, true)}
+    ${legacy.length ? `<h3>${esc(t('needs_review'))}</h3>` + legacy.map((tag) => `<div class="review-tag"><strong>${esc(tag)}</strong> — ${esc(t('needs_review'))}
+      <label>${esc(t('legacy_map'))} <select data-legacy-tag="${esc(tag)}">
+        <option value="keep">${esc(t('legacy_keep'))}</option>
+        <option value="custom">${esc(t('legacy_custom'))}</option>
+        <option value="remove">${esc(t('legacy_remove'))}</option>
+        ${(state.allergens || []).map((a) => `<option value="${esc(a.id)}">${esc(allergenName(a))}</option>`).join('')}
+      </select></label></div>`).join('') : ''}
+    <label>${esc(t('diet_type_label'))} <select id="df-diet">${DIET_TYPES.map((x) => `<option value="${x}" ${d.diet_type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+    <label>${esc(t('texture_label'))} <select id="df-texture">${TEXTURES.map((x) => `<option value="${x}" ${d.texture === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+    <label>${esc(t('liquid_label'))} <select id="df-liquid">${LIQUID_LEVELS.map(([v, label]) => `<option value="${v}" ${d.liquid_thickness === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+    <label>${esc(t('fluid_label'))} <input id="df-fluid" value="${esc(d.fluid_limit || '')}" placeholder="${esc(t('fluid_ph'))}"></label>
+    <label>${esc(t('dislikes_label'))} <input id="df-dislikes" value="${esc(d.dislikes || '')}"></label>
+    <label>${esc(t('notes_label'))} <textarea id="df-notes" rows="2">${esc(d.other_restrictions || '')}</textarea></label>
+    <label style="font-weight:400"><input type="checkbox" id="df-alcohol" style="width:auto" ${d.alcohol_allowed === false ? '' : 'checked'}> ${esc(t('alcohol_label'))}</label>
+    <p id="df-error" class="error" role="alert"></p>`;
+  const dlgPromise = openDialog({
+    title: `${t('dietary_title')} — ${r.first_name} ${r.last_name}`,
+    bodyHtml,
+    wide: true,
+    actions: [{ id: 'save', label: t('save'), cls: 'primary' }, { id: 'cancel', label: t('cancel'), cls: '' }],
+    onAction: async (id, card) => {
+      if (id !== 'save') return;
+      const { tokens, details } = readAllergenChecklist(card);
+      const keepLegacy = [];
+      card.querySelectorAll('[data-legacy-tag]').forEach((selEl) => {
+        const tag = selEl.dataset.legacyTag;
+        if (selEl.value === 'keep') keepLegacy.push(tag);
+        else if (selEl.value === 'custom') tokens.push(`custom:${tag}`);
+        else if (selEl.value === 'remove') { /* dropped by the manager's hand */ }
+        else tokens.push(selEl.value);
+      });
+      try {
+        await api(`/residents/${r.id}/dietary`, {
+          method: 'PUT',
+          body: {
+            allergies: tokens, allergy_details: details, keep_legacy: keepLegacy,
+            diet_type: card.querySelector('#df-diet').value, texture: card.querySelector('#df-texture').value,
+            liquid_thickness: card.querySelector('#df-liquid').value, fluid_limit: card.querySelector('#df-fluid').value,
+            dislikes: card.querySelector('#df-dislikes').value, other_restrictions: card.querySelector('#df-notes').value,
+            alcohol_allowed: card.querySelector('#df-alcohol').checked,
+          },
+        });
+        toast(t('saved'));
+        loadManagerResidents();
+      } catch (e) {
+        card.querySelector('#df-error').textContent = e.message;
+        return false;
+      }
+    },
+  });
+  // The custom-allergen Add button lives inside the dialog; wire it
+  // now — openDialog renders synchronously, before its promise
+  // settles — not after the dialog has closed.
+  const card = document.querySelector('#dlg-root .dlg-card');
+  if (card) wireAllergenChecklist('df', card, true);
+  await dlgPromise;
+}
+// Phase 1 (RD-143): the photo uploader lives in a dialog titled with
+// the resident's name and appears only when "Add photo" is clicked;
+// the consent flow is unchanged.
+async function openPhotoDialog(r) {
+  await openDialog({
+    title: `${t('photo_for')} ${r.first_name} ${r.last_name}`,
+    bodyHtml: `<label>Photo <input type="file" id="ph-file" accept="image/*"></label>
+      <label style="font-weight:400"><input type="checkbox" id="ph-consent" style="width:auto"> ${esc(t('consent_text'))}</label>
+      <p id="ph-msg" class="error" role="alert"></p>`,
+    actions: [{ id: 'upload', label: t('upload_photo'), cls: 'primary' }, { id: 'cancel', label: t('cancel'), cls: '' }],
+    onAction: async (id, card) => {
+      if (id !== 'upload') return;
+      const msg = card.querySelector('#ph-msg');
+      const file = card.querySelector('#ph-file').files[0];
+      if (!file) { msg.textContent = t('choose_image_first'); return false; }
+      if (!card.querySelector('#ph-consent').checked) { msg.textContent = t('consent_required'); return false; }
+      const dataUrl = await new Promise((resolve, reject) => { const fr = new FileReader(); fr.onload = () => resolve(fr.result); fr.onerror = reject; fr.readAsDataURL(file); });
+      try {
+        await api(`/residents/${r.id}/photo`, { method: 'PUT', body: { photo_data_url: dataUrl, consent_confirmed: true } });
+        toast(t('saved'));
+        loadManagerResidents();
+      } catch (e) { msg.textContent = e.message; return false; }
+    },
+  });
+}
+
 async function loadManagerResidents() {
   const rows = await api('/residents').catch(() => []);
   await ensureMenuAll();
+  await ensureAllergens();
   $('mtab-residents').innerHTML = `<h2>Residents</h2>` +
     (rows.length ? '' : ResiView.emptyState('👥', 'No residents yet', 'Residents are the heart of ResiDine — every order, dietary record, and meal plan hangs off a resident profile. Add the first resident with the form below, or load the demo data from the Home tab to explore with a fictional dining room first.', '')) +
-    rows.map((r) => residentCard(r, `<button class="btn small" data-diet="${r.id}">Edit dietary</button><button class="btn small" data-photo="${r.id}">${r.has_photo ? 'Replace photo' : 'Add photo'}</button>${r.has_photo ? `<button class="btn small" data-photo-remove="${r.id}">Remove photo</button>` : ''}`) +
-      `<div class="result-row" id="photo-row-${r.id}" hidden><div><input type="file" id="photo-file-${r.id}" accept="image/*"><label style="font-weight:400"><input type="checkbox" id="photo-consent-${r.id}" style="width:auto"> The resident or their representative has consented to this photo being stored for identity confirmation at the table.</label></div><button class="btn small primary" data-photo-upload="${r.id}">Upload photo</button></div>`).join('') +
-    `<h3>Add resident</h3><div class="row"><input id="nr-first" placeholder="First name"><input id="nr-last" placeholder="Last name"><input id="nr-apt" placeholder="Apartment #"></div>
-     <div class="row"><input id="nr-pref" placeholder="Preference notes (optional)"><input id="nr-birth" type="date" aria-label="Birth date"></div>
+    rows.map((r) => residentCard(r, `<button class="btn small" data-diet="${r.id}">Edit dietary</button><button class="btn small" data-photo="${r.id}">${r.has_photo ? 'Replace photo' : 'Add photo'}</button>${r.has_photo ? `<button class="btn small" data-photo-remove="${r.id}">Remove photo</button>` : ''}`)).join('') +
+    `<h3>Add resident</h3><div class="row"><label>First name <input id="nr-first" placeholder="First name"></label><label>Last name <input id="nr-last" placeholder="Last name"></label><label>Apartment # <input id="nr-apt" placeholder="Apartment #"></label></div>
+     <div class="row"><label>Preference notes (optional) <input id="nr-pref" placeholder="Preference notes (optional)"></label><label>Birth date <input id="nr-birth" type="date" aria-label="Birth date"></label></div>
      <button class="btn primary" id="nr-add">Add resident</button> <span id="nr-msg" class="muted"></span>`;
   $('nr-add').addEventListener('click', async () => {
     try {
@@ -1352,49 +1733,34 @@ async function loadManagerResidents() {
       loadManagerResidents();
     } catch (e) { $('nr-msg').textContent = e.message; }
   });
-  document.querySelectorAll('[data-photo]').forEach((b) => b.addEventListener('click', () => { $(`photo-row-${b.dataset.photo}`).hidden = false; }));
+  document.querySelectorAll('[data-photo]').forEach((b) => b.addEventListener('click', () => {
+    const r = rows.find((x) => x.id === b.dataset.photo);
+    if (r) openPhotoDialog(r);
+  }));
   document.querySelectorAll('[data-photo-remove]').forEach((b) => b.addEventListener('click', async () => {
-    if (!confirm('Remove this resident\'s photo?')) return;
+    if (!(await dlgConfirm(t('confirm_remove_photo'), { title: t('remove'), danger: true, confirmLabel: t('remove') }))) return;
     await api(`/residents/${b.dataset.photoRemove}/photo`, { method: 'PUT', body: { photo_data_url: null } });
     loadManagerResidents();
   }));
-  document.querySelectorAll('[data-photo-upload]').forEach((b) => b.addEventListener('click', async () => {
-    const id = b.dataset.photoUpload;
-    const file = $(`photo-file-${id}`).files[0];
-    if (!file) { alert('Choose an image file first.'); return; }
-    if (!$(`photo-consent-${id}`).checked) { alert('Consent must be confirmed before a photo can be stored.'); return; }
-    const dataUrl = await new Promise((resolve, reject) => { const fr = new FileReader(); fr.onload = () => resolve(fr.result); fr.onerror = reject; fr.readAsDataURL(file); });
-    try {
-      await api(`/residents/${id}/photo`, { method: 'PUT', body: { photo_data_url: dataUrl, consent_confirmed: true } });
-      loadManagerResidents();
-    } catch (e) { alert(e.message); }
-  }));
-  document.querySelectorAll('[data-diet]').forEach((b) => b.addEventListener('click', async () => {
-    const r = rows.find((x) => x.id === b.dataset.diet);
-    const allergies = prompt('Allergies (comma separated):', (r.dietary && r.dietary.allergies.join(', ')) || '');
-    if (allergies === null) return;
-    const diet = prompt('Diet type (regular, diabetic, low-sodium, renal, low-fat, heart-healthy):', (r.dietary && r.dietary.diet_type) || 'regular');
-    if (diet === null) return;
-    const texture = prompt('Texture (regular, mechanical soft, pureed):', (r.dietary && r.dietary.texture) || 'regular');
-    if (texture === null) return;
-    const alcohol = confirm('Is this resident allowed alcohol? OK = allowed, Cancel = not allowed.');
-    await api(`/residents/${r.id}/dietary`, { method: 'PUT', body: { allergies: allergies.split(',').map((s) => s.trim()).filter(Boolean), diet_type: diet, texture, alcohol_allowed: alcohol } });
-    loadManagerResidents();
-  }));
+  document.querySelectorAll('[data-diet]').forEach((b) => b.addEventListener('click', () => openDietaryForm(b.dataset.diet)));
 }
 async function loadManagerMenu() {
   const items = await api('/menu').catch(() => []);
+  await ensureAllergens();
   const periods = ['breakfast', 'lunch', 'dinner'].filter((p) => items.some((i) => i.meal_period === p));
   const otherPeriods = [...new Set(items.map((i) => i.meal_period))].filter((p) => !periods.includes(p));
   const groupHtml = (p) => `<h3 class="menu-group-head">${esc(p)}</h3><div class="menu-admin-grid">` +
     items.filter((i) => i.meal_period === p).map((i) => `<div class="menu-admin-card ${i.is_86d ? 'is86' : ''}">${miArt(i.category)}<div class="ma-main"><div class="ma-name">${esc(i.name)} · ${money(i.price_cents)}</div><div class="ma-meta">${esc(i.category)} · station ${esc(i.station || 'kitchen')} · ${i.plan_eligible === false ? 'not plan-eligible' : `plan ${i.plan_cost_units != null ? i.plan_cost_units : 1} unit(s)`}${i.allergen_tags.length ? `<br>Contains: ${esc(i.allergen_tags.join(', '))}` : ''}</div></div><button class="btn small" data-m86="${i.id}:${i.is_86d ? '0' : '1'}">${i.is_86d ? 'Un-86' : '86 it'}</button></div>`).join('') + '</div>';
   $('mtab-menu').innerHTML = `<h2>Menu</h2>` + (items.length ? [...periods, ...otherPeriods].map(groupHtml).join('') : ResiView.emptyState('🍽️', 'The menu is empty', 'Nothing can be ordered until dishes exist. Add the first dish with the form below — name, meal, category, allergen tags, and price — and it appears on order entry, the kitchen screen, and the family menu right away.', '')) +
-    `<h3>Add menu item</h3><div class="row"><input id="nm-name" placeholder="Name"><select id="nm-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select><select id="nm-cat"><option>entrée</option><option>starter</option><option>side</option><option>beverage</option><option>alcohol</option><option>dessert</option></select></div>
-     <div class="row"><input id="nm-allergens" placeholder="Allergen tags (comma separated)"><input id="nm-flags" placeholder="Nutrition flags: high-sugar, high-sodium…"><select id="nm-texture"><option>regular</option><option>mechanical soft</option><option>pureed</option></select></div>
-     <div class="row"><input id="nm-price" type="number" min="0" step="1" placeholder="Price (cents, e.g. 850 = $8.50)"><input id="nm-plancost" type="number" min="0" step="1" placeholder="Plan cost (units, e.g. 1)"><select id="nm-station"><option>kitchen</option><option>grill</option><option>salad</option><option>bar</option><option>dessert</option></select></div>
-     <div class="row"><input id="nm-cal" type="number" min="0" placeholder="Calories (facility-entered)"><input id="nm-sodium" type="number" min="0" placeholder="Sodium mg (facility-entered)"><input id="nm-sugar" type="number" min="0" placeholder="Sugar g (facility-entered)"><input id="nm-protein" type="number" min="0" placeholder="Protein g (facility-entered)"></div>
+    `<h3>Add menu item</h3><div class="row"><label>Name <input id="nm-name" placeholder="Name"></label><label>Meal period <select id="nm-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select></label><label>Category <select id="nm-cat"><option>entrée</option><option>starter</option><option>side</option><option>beverage</option><option>alcohol</option><option>dessert</option></select></label></div>
+     <h4>${esc(t('allergies_label'))}</h4>
+     <div id="nm-checklist">${allergenChecklistHtml('nm', [], false)}</div>
+     <div class="row"><label>Nutrition flags <input id="nm-flags" placeholder="Nutrition flags: high-sugar, high-sodium…"></label><label>Texture <select id="nm-texture"><option>regular</option><option>mechanical soft</option><option>pureed</option></select></label></div>
+     <div class="row"><label>${esc(t('price_dollars'))} <input id="nm-price" type="number" min="0" step="0.01" placeholder="8.50"></label><label>Plan cost (units) <input id="nm-plancost" type="number" min="0" step="1" placeholder="Plan cost (units, e.g. 1)"></label><label>Station <select id="nm-station"><option>kitchen</option><option>grill</option><option>salad</option><option>bar</option><option>dessert</option></select></label></div>
+     <div class="row"><label>Calories (facility-entered) <input id="nm-cal" type="number" min="0" placeholder="Calories (facility-entered)"></label><label>Sodium mg (facility-entered) <input id="nm-sodium" type="number" min="0" placeholder="Sodium mg (facility-entered)"></label><label>Sugar g (facility-entered) <input id="nm-sugar" type="number" min="0" placeholder="Sugar g (facility-entered)"></label><label>Protein g (facility-entered) <input id="nm-protein" type="number" min="0" placeholder="Protein g (facility-entered)"></label></div>
      <label style="font-weight:400"><input type="checkbox" id="nm-eligible" style="width:auto" checked> Eligible under meal plans</label>
      <button class="btn primary" id="nm-add">Add item</button> <span id="nm-msg" class="muted"></span>`;
+  wireAllergenChecklist('nm', $('mtab-menu'), false);
   $('nm-add').addEventListener('click', async () => {
     try {
       const nutrition = {};
@@ -1402,7 +1768,8 @@ async function loadManagerMenu() {
       if ($('nm-sodium').value) nutrition.sodium_mg = Number($('nm-sodium').value);
       if ($('nm-sugar').value) nutrition.sugar_g = Number($('nm-sugar').value);
       if ($('nm-protein').value) nutrition.protein_g = Number($('nm-protein').value);
-      await api('/menu', { method: 'POST', body: { name: $('nm-name').value, meal_period: $('nm-period').value, category: $('nm-cat').value, allergen_tags: $('nm-allergens').value.split(',').map((s) => s.trim()).filter(Boolean), nutrition_flags: $('nm-flags').value.split(',').map((s) => s.trim()).filter(Boolean), texture: $('nm-texture').value, price_cents: Number($('nm-price').value) || 0, plan_cost_units: $('nm-plancost').value === '' ? 1 : Number($('nm-plancost').value), station: $('nm-station').value, nutrition, plan_eligible: $('nm-eligible').checked } });
+      // Phase 1 (RD-141): the form takes dollars; storage stays cents.
+      await api('/menu', { method: 'POST', body: { name: $('nm-name').value, meal_period: $('nm-period').value, category: $('nm-cat').value, allergen_tags: readAllergenChecklist($('mtab-menu')).tokens, nutrition_flags: $('nm-flags').value.split(',').map((s) => s.trim()).filter(Boolean), texture: $('nm-texture').value, price_cents: ResiView.dollarsToCents($('nm-price').value), plan_cost_units: $('nm-plancost').value === '' ? 1 : Number($('nm-plancost').value), station: $('nm-station').value, nutrition, plan_eligible: $('nm-eligible').checked } });
       loadManagerMenu();
     } catch (e) { $('nm-msg').textContent = e.message; }
   });
@@ -1438,11 +1805,11 @@ async function loadManagerStaff() {
     `<h3>Demo visitor login</h3>
      <p class="muted">One read-only login that is safe to share in public — for example in a LinkedIn post — so visitors can explore ResiDine with the demo data loaded. A demo visitor can look at the dining room, menu, residents, kitchen, and reports, but cannot change anything, and never sees staff accounts or settings. <strong>Share this login — never your own manager login.</strong></p>
      <button class="btn" id="demo-acct-btn">Create / reset the demo login</button> <span id="demo-acct-msg" class="muted"></span>` +
-    `<h3>Create account</h3><div class="row"><input id="ns-name" placeholder="Full name"><input id="ns-login" placeholder="Login name"><input id="ns-email" type="email" placeholder="Email (for password resets)"><input id="ns-pass" type="password" placeholder="Password"><select id="ns-role"><option>server</option><option>kitchen</option><option>manager</option></select></div>
+    `<h3>Create account</h3><div class="row"><label>Full name <input id="ns-name" placeholder="Full name"></label><label>Login name <input id="ns-login" placeholder="Login name"></label><label>Email (for password resets) <input id="ns-email" type="email" placeholder="Email (for password resets)"></label><label>Password <input id="ns-pass" type="password" placeholder="Password"></label><label>Role <select id="ns-role"><option>server</option><option>kitchen</option><option>manager</option></select></label></div>
      <button class="btn primary" id="ns-add">Create account</button> <span id="ns-msg" class="muted"></span>
      <h3>Today's roster</h3>` +
     (shifts.length ? shifts.map((s) => `<div class="seat-chip"><span>${esc(s.meal_period)} — ${esc(s.staff_name || '')} (${esc(s.role_on_shift)})</span></div>`).join('') : '<p class="muted">No roster entries for today yet.</p>') +
-    `<div class="row"><select id="sh-staff">${staff.filter((s) => s.active).map((s) => `<option value="${s.id}">${esc(s.full_name)}</option>`).join('')}</select><select id="sh-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select><button class="btn" id="sh-add">Add to today's roster</button></div>`;
+    `<div class="row"><label>Staff member <select id="sh-staff">${staff.filter((s) => s.active).map((s) => `<option value="${s.id}">${esc(s.full_name)}</option>`).join('')}</select></label><label>Meal period <select id="sh-period"><option>breakfast</option><option>lunch</option><option>dinner</option></select></label><button class="btn" id="sh-add">Add to today's roster</button></div>`;
   $('ns-add').addEventListener('click', async () => {
     try {
       await api('/staff', { method: 'POST', body: { full_name: $('ns-name').value, login_name: $('ns-login').value, email: $('ns-email').value.trim() || undefined, password: $('ns-pass').value, role: $('ns-role').value } });
@@ -1527,7 +1894,9 @@ async function loadReports() {
     <h3>Orders by server</h3><p class="kv">${kv(rep.by_server)}</p>
     <h3>Items by resident</h3><p class="kv">${kv(rep.by_resident)}</p>
     <h3>Dietary override log</h3><p class="kv">${rep.dietary_overrides.length ? rep.dietary_overrides.map((o) => `${esc(o.at)} — ${esc(o.detail)}`).join('\n') : 'No overrides today.'}</p>
-    <h3>⚠ Missed-meal check — dinner</h3><p class="kv">${rep.missed_meals && rep.missed_meals.length ? rep.missed_meals.map((m) => `${esc(m.name)} (Apt ${esc(m.apartment_number)}) — no dinner order yet; please check on them.`).join('\n') : 'Every resident has a dinner order.'}</p>
+    <h3>⚠ ${esc(t('missed_heading'))} — dinner</h3><p class="kv">${rep.missed_meal_check && !rep.missed_meal_check.cutoff_passed
+      ? `${esc(t('missed_notyet'))} (${esc(rep.missed_meal_check.cutoff)} · ${esc(rep.missed_meal_check.timezone)})`
+      : (rep.missed_meals && rep.missed_meals.length ? rep.missed_meals.map((m) => `${esc(m.name)} (Apt ${esc(m.apartment_number)}) — no dinner order yet; please check on them.`).join('\n') : 'Every resident has a dinner order.')}</p>
     <h3>Billing / accounting export</h3>
     <p><a class="btn" href="/api/reports/export.csv" download>⬇ Download today's charges (CSV)</a></p>
     <div id="integrations-box"><p class="muted">Loading integration status…</p></div>
@@ -1573,7 +1942,7 @@ async function loadProductionSheet() {
   $('prod-print').addEventListener('click', () => {
     if (!lastData) return;
     const w = window.open('', '_blank', 'width=760,height=900');
-    if (!w) { alert('Pop-ups are blocked; allow them to print the sheet.'); return; }
+    if (!w) { toast(t('popup_blocked'), 'error'); return; }
     const stations = [...new Set(lastData.rows.map((r) => r.station))];
     const css = `@page{margin:12mm}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#000;margin:0}h1{font-size:22px;margin:0 0 2px}h2{font-size:14px;text-transform:uppercase;letter-spacing:.1em;border-bottom:2px solid #000;padding-bottom:2px;margin:16px 0 4px}.meta{font-size:13px;margin:0 0 10px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #bbb;padding:5px 6px;text-align:left}td.n,th.n{text-align:right}.foot{margin-top:14px;font-size:12px}`;
     const sections = stations.map((st) => `<h2>Station — ${esc(st)}</h2><table><tr><th>Dish</th><th class="n">Pre-orders</th><th class="n">Sent orders</th><th class="n">Total</th></tr>` +
@@ -1632,20 +2001,98 @@ async function loadStatements() {
 async function printStatement(residentId, month) {
   let st;
   try { st = await api(`/reports/statements/${residentId}?month=${encodeURIComponent(month)}`); }
-  catch (e) { alert(e.message); return; }
+  catch (e) { toast(e.message, 'error'); return; }
   const w = window.open('', '_blank', 'width=760,height=900');
-  if (!w) { alert('Pop-ups are blocked; allow them to print the statement.'); return; }
+  if (!w) { toast(t('popup_blocked'), 'error'); return; }
   const css = `@page{margin:14mm}body{font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#000;margin:0}h1{font-size:22px;margin:0 0 2px}h2{font-size:14px;text-transform:uppercase;letter-spacing:.1em;border-bottom:2px solid #000;padding-bottom:2px;margin:16px 0 4px}.meta{font-size:13px;margin:0 0 10px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #bbb;padding:5px 6px;text-align:left}td.n,th.n{text-align:right}.foot{margin-top:14px;font-size:12px}`;
   const checkRows = st.checks.length ? st.checks.map((c) => `<tr><td>${esc(new Date(c.settled_at).toLocaleDateString())}</td><td>${esc(c.label || c.check_key)}</td><td>${esc(c.method || '')}</td><td class="n">${money(c.amount_cents)}</td></tr>`).join('') : '<tr><td colspan="4">No settled checks this month.</td></tr>';
   const txnRows = st.transactions.length ? st.transactions.map((t) => `<tr><td>${esc(new Date(t.created_at).toLocaleDateString())}</td><td>${esc(t.kind)}</td><td>${esc(t.note || '')}</td><td class="n">${t.amount_units}</td></tr>`).join('') : '<tr><td colspan="4">No meal-plan activity this month.</td></tr>';
   w.document.write(`<!DOCTYPE html><html><head><title>Statement — ${esc(st.resident.name)} — ${esc(month)}</title><style>${css}</style></head><body><h1>Dining statement — ${esc(month)}</h1><p class="meta">${esc(st.resident.name)} · Apartment ${esc(st.resident.apartment_number)}${st.plan ? ` · Meal plan: ${esc(st.plan.name)} (${esc(st.plan.plan_type)})` : ' · No meal plan'}${st.account ? ` · Current balance: ${esc(st.account.balance_display)}` : ''}</p><h2>Settled checks — total ${money(st.totals.settled_cents)}</h2><table><tr><th>Date</th><th>Check</th><th>Paid by</th><th class="n">Amount</th></tr>${checkRows}</table><h2>Meal-plan activity</h2><table><tr><th>Date</th><th>Kind</th><th>Note</th><th class="n">Units</th></tr>${txnRows}</table><p>Charges ${st.totals.charges_units} · Overages ${st.totals.overage_units} · Adjustments ${st.totals.adjustments_units} · Refunds ${st.totals.refunds_units} · Resets ${st.totals.resets_units}</p><p class="foot">Statement generated from ResiDine dining records for ${esc(month)}. Amounts reflect settled checks and meal-plan ledger entries only.</p><script>window.onload=()=>window.print()<\/script></body></html>`);
   w.document.close();
 }
+// ---------------- Phase 1: Settings additions (RD-130/134/138/140) --
+const TIMEZONES = ['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu', 'America/Toronto', 'America/Vancouver', 'America/Mexico_City', 'America/Bogota', 'America/Lima', 'America/Santiago', 'America/Sao_Paulo', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Europe/Madrid', 'Africa/Lagos', 'Africa/Johannesburg', 'Asia/Dubai', 'Asia/Karachi', 'Asia/Kolkata', 'Asia/Dhaka', 'Asia/Bangkok', 'Asia/Singapore', 'Asia/Hong_Kong', 'Asia/Shanghai', 'Asia/Tokyo', 'Australia/Sydney', 'Pacific/Auckland'];
+const TABLE_VENUES = ['dining_room', 'bistro', 'cafe', 'in_room'];
+const TABLE_SHAPES = ['rectangle', 'round', 'square', 'booth'];
+async function loadTablesManager() {
+  const box = $('set-tables');
+  if (!box) return;
+  const tables = await api('/tables').catch(() => []);
+  box.innerHTML = tables.length ? tables.map((tb) => `<div class="table-row"><div class="t-main"><strong>${esc(tb.label)}</strong> · ${tb.seats_max} ${esc(t('seats_label'))} · ${esc(tb.venue || 'dining_room')} · ${esc(tb.shape || 'rectangle')}${tb.pos_x != null && tb.pos_y != null ? ` · (${tb.pos_x}, ${tb.pos_y})` : ''}</div>
+    <button class="btn small" data-table-edit="${tb.id}">${esc(t('edit_table'))}</button>
+    <button class="btn small danger" data-table-del="${tb.id}">${esc(t('delete_table'))}</button></div>`).join('')
+    : '<p class="muted">No tables yet. Add the first table below.</p>';
+  box.querySelectorAll('[data-table-edit]').forEach((b) => b.addEventListener('click', () => {
+    const tb = tables.find((x) => x.id === b.dataset.tableEdit);
+    if (tb) openTableForm(tb);
+  }));
+  box.querySelectorAll('[data-table-del]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await dlgConfirm(t('confirm_delete_table'), { title: t('delete_table'), danger: true, confirmLabel: t('delete_table') }))) return;
+    try {
+      await api(`/tables/${b.dataset.tableDel}`, { method: 'DELETE' });
+      toast(t('table_deleted'));
+      loadTablesManager();
+      loadTables();
+    } catch (e) { toast(e.message, 'error'); }
+  }));
+}
+async function openTableForm(existing) {
+  const tb = existing || {};
+  const bodyHtml = `
+    <label>${esc(t('table_label'))} <input id="tf-label" value="${esc(tb.label || '')}"></label>
+    <label>${esc(t('seats_label'))} <input id="tf-seats" type="number" min="1" step="1" value="${tb.seats_max || 4}"></label>
+    <label>${esc(t('venue_label'))} <select id="tf-venue">${TABLE_VENUES.map((v) => `<option value="${v}" ${tb.venue === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label>${esc(t('shape_label'))} <select id="tf-shape">${TABLE_SHAPES.map((v) => `<option value="${v}" ${tb.shape === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <div class="row"><label>${esc(t('pos_x'))} <input id="tf-x" type="number" step="1" value="${tb.pos_x != null ? tb.pos_x : ''}"></label><label>${esc(t('pos_y'))} <input id="tf-y" type="number" step="1" value="${tb.pos_y != null ? tb.pos_y : ''}"></label></div>
+    <p id="tf-error" class="error" role="alert"></p>`;
+  await openDialog({
+    title: existing ? t('edit_table') : t('add_table'),
+    bodyHtml,
+    actions: [{ id: 'save', label: t('save'), cls: 'primary' }, { id: 'cancel', label: t('cancel'), cls: '' }],
+    onAction: async (id, card) => {
+      if (id !== 'save') return;
+      const body = {
+        label: card.querySelector('#tf-label').value.trim(),
+        seats_max: Number(card.querySelector('#tf-seats').value) || 0,
+        venue: card.querySelector('#tf-venue').value,
+        shape: card.querySelector('#tf-shape').value,
+        pos_x: card.querySelector('#tf-x').value === '' ? null : Number(card.querySelector('#tf-x').value),
+        pos_y: card.querySelector('#tf-y').value === '' ? null : Number(card.querySelector('#tf-y').value),
+      };
+      try {
+        if (existing) await api(`/tables/${existing.id}`, { method: 'PATCH', body });
+        else await api('/tables', { method: 'POST', body });
+        toast(t('table_saved'));
+        loadTablesManager();
+        loadTables();
+      } catch (e) {
+        card.querySelector('#tf-error').textContent = e.message;
+        return false;
+      }
+    },
+  });
+}
+async function loadAllergenReview() {
+  const box = $('set-allergen-review');
+  if (!box) return;
+  const data = await api('/allergens/review').catch(() => null);
+  if (!data) { box.innerHTML = ''; return; }
+  if (!data.needs_review.length) {
+    box.innerHTML = `<h3>${esc(t('allergen_review_title'))}</h3><p class="muted">${esc(t('allergen_review_none'))}</p>`;
+    return;
+  }
+  box.innerHTML = `<h3>${esc(t('allergen_review_title'))}</h3><p class="muted">${esc(t('allergen_review_body'))}</p>` +
+    data.needs_review.map((row) => `<div class="review-tag"><strong>${esc(row.tag)}</strong><br><span class="muted">${[...row.residents.map((r) => `Resident: ${esc(r.name)}`), ...row.menu_items.map((i) => `Dish: ${esc(i.name)}`)].join(' · ')}</span></div>`).join('');
+}
+
 async function loadSettingsTab() {
   const s = await api('/settings');
   state.settings = s;
   const attempts = s.login_attempts || 5;
   const options = [3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<option value="${n}" ${n === attempts ? 'selected' : ''}>${n} attempts</option>`).join('');
+  const mh = s.meal_hours || {};
+  const mealHoursHtml = ['breakfast', 'lunch', 'dinner'].map((p) => `<div class="row"><strong style="min-width:90px;text-transform:capitalize">${p}</strong><label>${esc(t('meal_start'))} <input type="time" id="mh-${p}-start" value="${esc((mh[p] || {}).start || '')}"></label><label>${esc(t('meal_cutoff'))} <input type="time" id="mh-${p}-cutoff" value="${esc((mh[p] || {}).cutoff || '')}"></label></div>`).join('');
+  const tzOptions = [...new Set([s.timezone || 'UTC', ...TIMEZONES])].map((z) => `<option value="${esc(z)}" ${z === s.timezone ? 'selected' : ''}>${esc(z)}</option>`).join('');
   $('mtab-settings').innerHTML = `<h2>Facility settings</h2>
     <p><strong>${esc(s.facility_name || '')}</strong></p>
     <label><input type="checkbox" id="set-alcohol" style="width:auto" ${s.alcohol_enabled ? 'checked' : ''}> Alcohol service enabled (facility policy)</label>
@@ -1655,17 +2102,35 @@ async function loadSettingsTab() {
     <h3>Password policy</h3>
     <p class="muted">The shortest password anyone may set — at first-run setup, when a manager creates an account or sets a password, on the emailed-code reset, and when someone changes their own password in My Account. Longer minimums are stronger; existing passwords are not forced to change.</p>
     <label>Minimum password length <select id="set-pwmin">${Array.from({ length: 13 }, (_, i) => i + 8).map((n) => `<option value="${n}" ${n === (s.password_min_length || 8) ? 'selected' : ''}>${n} characters</option>`).join('')}</select></label>
-    <h3>Password reset email</h3>
+    <h3>${esc(t('facility_time_title'))}</h3>
+    <p class="muted">Displayed times and the missed-meal check use this time zone. A meal is flagged missed only after its cutoff, in this zone.</p>
+    <label>${esc(t('timezone_label'))} <select id="set-tz">${tzOptions}</select></label>
+    <h4>${esc(t('meal_hours_title'))}</h4>
+    ${mealHoursHtml}
+    <h3>${esc(t('tables_title'))}</h3>
+    <div id="set-tables"><p class="muted">${esc(t('loading'))}</p></div>
+    <p><button class="btn" id="set-table-add">${esc(t('add_table'))}</button></p>
+    <div id="set-allergen-review"></div>
+    <h3>${esc(t('smtp_title'))}</h3>
     ${s.mail_configured
       ? '<p class="muted">Email sending is configured. Staff who forget a password can reset it from the sign-in screen with a code sent to the email on their account.</p>'
-      : '<p class="error">Email sending is not configured — password-reset codes cannot be sent. Until the mail settings (SMTP_USER and SMTP_PASS) are added to the site environment in Netlify, the "Forgot password?" flow records the request but no email goes out, and a manager must reset passwords here under Staff &amp; roster instead.</p>'}
+      : `<p class="error">Email sending is not configured — password-reset codes cannot be sent. Until email is set up below, the "Forgot password?" flow records the request but no email goes out, and a manager must reset passwords here under Staff &amp; roster instead.</p>
+      <p class="muted">${esc(t('smtp_steps_intro'))}</p>
+      <ol><li>${esc(t('smtp_step1'))}</li><li>${esc(t('smtp_step2'))}</li><li>${esc(t('smtp_step3'))}</li><li>${esc(t('smtp_step4'))}</li></ol>`}
     <button class="btn primary" id="set-save">Save</button> <span id="set-msg" class="muted"></span>`;
   $('set-save').addEventListener('click', async () => {
     try {
-      state.settings = await api('/settings', { method: 'PATCH', body: { alcohol_enabled: $('set-alcohol').checked, login_attempts: Number($('set-attempts').value), password_min_length: Number($('set-pwmin').value) } });
+      const mealHours = {};
+      for (const p of ['breakfast', 'lunch', 'dinner']) {
+        mealHours[p] = { start: $(`mh-${p}-start`).value, cutoff: $(`mh-${p}-cutoff`).value };
+      }
+      state.settings = await api('/settings', { method: 'PATCH', body: { alcohol_enabled: $('set-alcohol').checked, login_attempts: Number($('set-attempts').value), password_min_length: Number($('set-pwmin').value), timezone: $('set-tz').value, meal_hours: mealHours } });
       $('set-msg').textContent = 'Saved.';
     } catch (e) { $('set-msg').textContent = e.message; }
   });
+  $('set-table-add').addEventListener('click', () => openTableForm(null));
+  loadTablesManager();
+  loadAllergenReview();
 }
 
 // ---------------- Family menu (public, Wave 5) ----------------
@@ -1773,7 +2238,7 @@ async function savePreorder(submit) {
     const pre = await api('/preorders', { method: 'POST', body: { resident_id: state.poResident.id, service_date: $('po-date').value, meal_period: $('po-period').value, items: state.poCart.map((c) => ({ menu_item_id: c.menu_item_id, quantity: c.quantity })) } });
     if (submit) await api(`/preorders/${pre.id}/submit`, { method: 'POST' });
     state.poCart = []; $('po-builder').hidden = true;
-    alert(submit ? 'Pre-order saved and sent for manager review.' : 'Pre-order saved (still open — submit it when ready).');
+    toast(submit ? 'Pre-order saved and sent for manager review.' : 'Pre-order saved (still open — submit it when ready).');
     loadPreorderList();
   } catch (e) {
     if (e.status === 422 && e.data.blocked) {
@@ -1796,22 +2261,28 @@ async function loadPlans() {
   const accounts = await api('/plans/accounts').catch(() => []);
   $('mtab-plans').innerHTML = `<h2>Meal plans</h2>` +
     plansList.map((p) => `<div class="result-row"><div><strong>${esc(p.name)}</strong> · ${esc(p.plan_type)} · allowance ${p.plan_type === 'credits' ? money(p.period_allowance) : `${p.period_allowance} ${esc(p.plan_type)}`} · overage: ${esc(p.overage_policy)} ${p.active ? '' : '· <span class="badge allergy">inactive</span>'}</div></div>`).join('') +
-    `<h3>Create plan</h3><div class="row"><input id="np-name" placeholder="Plan name"><select id="np-type"><option>credits</option><option>meals</option><option>points</option></select><input id="np-allow" type="number" min="0" placeholder="Period allowance (cents for credits)"><select id="np-over"><option>allow</option><option>block</option></select></div>
+    `<h3>Create plan</h3><div class="row"><label>Plan name <input id="np-name" placeholder="Plan name"></label><label>Plan type <select id="np-type"><option>credits</option><option>meals</option><option>points</option></select></label><label>Period allowance (dollars for credits; meals/points as counts) <input id="np-allow" type="number" min="0" step="0.01" placeholder="Period allowance"></label><label>Overage <select id="np-over"><option>allow</option><option>block</option></select></label></div>
      <button class="btn primary" id="np-add">Create plan</button> <span id="np-msg" class="muted"></span>
      <h3>Resident accounts</h3>` +
-    (accounts.length ? accounts.map((a) => `<div class="result-row"><div><strong>${esc(a.resident_name || '')}</strong> · Apt ${esc(a.apartment_number || '')} · ${esc(a.plan_name || '')} — balance <strong>${esc(a.balance_display || '')}</strong> <span class="muted">(${esc(a.period_label || '')})</span></div><span><input type="number" id="adj-${a.resident_id}" placeholder="+/- units" style="width:110px"> <button class="btn small" data-adj="${a.resident_id}">Adjust</button></span></div>`).join('') : '<p class="muted">No plan accounts yet.</p>') +
-    `<h3>Assign a plan</h3><div class="row"><input id="as-search" placeholder="Search resident by name or apartment #"><select id="as-plan">${plansList.filter((p) => p.active).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div><div id="as-results"></div>
+    (accounts.length ? accounts.map((a) => `<div class="result-row"><div><strong>${esc(a.resident_name || '')}</strong> · Apt ${esc(a.apartment_number || '')} · ${esc(a.plan_name || '')} — balance <strong>${esc(a.balance_display || '')}</strong> <span class="muted">(${esc(a.period_label || '')})</span></div><span><label>Adjust units <input type="number" id="adj-${a.resident_id}" placeholder="+/- units" style="width:110px"></label> <button class="btn small" data-adj="${a.resident_id}">Adjust</button></span></div>`).join('') : '<p class="muted">No plan accounts yet.</p>') +
+    `<h3>Assign a plan</h3><div class="row"><label>Search resident <input id="as-search" placeholder="Search resident by name or apartment #"></label><label>Plan <select id="as-plan">${plansList.filter((p) => p.active).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label></div><div id="as-results"></div>
      <h3>New period</h3><p class="muted">Resetting the period restores every account to its plan allowance and writes a ledger row per account.</p>
      <button class="btn" id="plan-reset">Reset period for all accounts</button> <span id="plan-reset-msg" class="muted"></span>
      <h3>Recent ledger</h3><div id="plan-txns"><p class="muted">Loading…</p></div>`;
   $('np-add').addEventListener('click', async () => {
     try {
-      await api('/plans', { method: 'POST', body: { name: $('np-name').value, plan_type: $('np-type').value, period_allowance: Number($('np-allow').value) || 0, overage_policy: $('np-over').value } });
+      // Phase 1 (RD-141): a credits allowance is money — entered in
+      // dollars, stored in cents, like menu prices. Meals/points
+      // allowances are counts and pass through unchanged.
+      const allowance = $('np-type').value === 'credits'
+        ? ResiView.dollarsToCents($('np-allow').value)
+        : Number($('np-allow').value) || 0;
+      await api('/plans', { method: 'POST', body: { name: $('np-name').value, plan_type: $('np-type').value, period_allowance: allowance, overage_policy: $('np-over').value } });
       loadPlans();
     } catch (e) { $('np-msg').textContent = e.message; }
   });
   $('plan-reset').addEventListener('click', async () => {
-    if (!confirm('Reset the period for ALL plan accounts? Balances return to the plan allowance.')) return;
+    if (!(await dlgConfirm(t('confirm_plan_reset'), { title: t('dlg_ok'), danger: true }))) return;
     const r = await api('/plans/reset-period', { method: 'POST', body: {} });
     $('plan-reset-msg').textContent = `Reset ${r.accounts_reset} account(s) for ${r.period_label}.`;
     loadPlans();
@@ -1850,13 +2321,17 @@ async function loadManagerPreorders() {
   $('mtab-preorders').innerHTML = `<h2>Pre-orders</h2><h3>Awaiting review</h3>${render(rows.filter((p) => p.status === 'pending_review'))}<h3>Approved — ready to release</h3>${render(rows.filter((p) => p.status === 'approved'))}<h3>All pre-orders</h3>${render(rows)}`;
   document.querySelectorAll('[data-review]').forEach((b) => b.addEventListener('click', async () => {
     const [id, decision] = b.dataset.review.split(':');
-    const note = decision === 'approved' ? '' : (prompt('Note for the server (optional):') || '');
+    let note = '';
+    if (decision !== 'approved') {
+      note = await dlgPrompt({ title: t('review_note_label'), label: t('review_note_label') });
+      if (note === null) return; // dialog cancelled — no review is sent
+    }
     await api(`/preorders/${id}/review`, { method: 'POST', body: { decision, note } });
     loadManagerPreorders();
   }));
   document.querySelectorAll('[data-release]').forEach((b) => b.addEventListener('click', async () => {
     try { await api(`/preorders/${b.dataset.release}/release`, { method: 'POST', body: {} }); loadManagerPreorders(); }
-    catch (e) { alert(e.message); }
+    catch (e) { toast(e.message, 'error'); }
   }));
 }
 

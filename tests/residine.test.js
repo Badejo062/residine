@@ -278,11 +278,18 @@ describe('api', () => {
 
   test('reports: totals, overrides, and missed-meal list', async () => {
     const mgr = await login('manager', 'demo-manager');
+    // Phase 1 (RD-140) deliberate behavior change: a meal is flagged
+    // missed only after that meal's cutoff in facility time. This
+    // test therefore first moves dinner's cutoff to just after
+    // midnight UTC, so the check is due whenever the suite runs.
+    const patched = await call('PATCH', '/settings', { cookie: mgr, body: { timezone: 'UTC', meal_hours: { dinner: { start: '00:00', cutoff: '00:01' } } } });
+    assert.equal(patched.status, 200);
     const rep = await call('GET', '/reports/summary?meal_period=dinner', { cookie: mgr });
     assert.equal(rep.status, 200);
     assert.ok(rep.body.total_orders >= 3);
     assert.ok(rep.body.dietary_overrides.length >= 1);
     assert.ok(Array.isArray(rep.body.missed_meals));
+    assert.equal(rep.body.missed_meal_check.cutoff_passed, true);
     // Margaret had no dinner order in these tests, so she must be flagged.
     assert.ok(rep.body.missed_meals.some((m) => m.id === 'res-margaret'));
   });
@@ -1846,7 +1853,7 @@ describe('Wave 13 self-healing worker + Wave 16 beacon retirement (source-level)
   });
 
   test('service worker deletes every cache on install before precaching', () => {
-    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v15';"), 'the cache name is residine-shell-v15');
+    assert.ok(swSrc.includes("const CACHE = 'residine-shell-v17';"), 'the cache name is residine-shell-v17');
     const installAt = swSrc.indexOf("addEventListener('install'");
     const deleteAllAt = swSrc.indexOf('keys.map((k) => caches.delete(k))', installAt);
     const precacheAt = swSrc.indexOf('c.addAll(SHELL)', installAt);
@@ -1877,6 +1884,90 @@ describe('Wave 13 self-healing worker + Wave 16 beacon retirement (source-level)
     assert.ok(swSrc.includes('const hit = await caches.match(e.request);'),
       'the cache is only the fallback when the network fails');
     assert.ok(swSrc.includes("if (url.pathname.startsWith('/api/')) return;"), 'API requests still bypass the worker');
+  });
+});
+
+// ---------- Wave 17: the public front page (source-level) ----------
+// Wave 17 turns the signed-out view into a real product front page at
+// the owner's direction (Dec 31, 2026): the Wave 8 hero and the
+// Wave 16 sign-in card stay on top; below them the page presents the
+// product — the problem it replaces, the real feature set, a
+// five-step how-it-works, and the roles it serves. The pins below
+// hold the honesty lines the owner set: the front page never frames
+// the product as a demo, names only features that exist, carries no
+// account-management surface (Wave 16 placement rule), and reuses
+// the artwork already in the app, lazily loaded. The inside-app demo
+// labeling (banner, loader) is a different surface and must stay —
+// the last test pins that it did.
+describe('Wave 17 public front page (source-level)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const indexSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const loginAt = indexSrc.indexOf('<main id="view-login"');
+  const loginEnd = indexSrc.indexOf('</main>', loginAt);
+  const frontSrc = indexSrc.slice(loginAt, loginEnd);
+  const sectionsAt = frontSrc.indexOf('id="front-problem"');
+  const sectionsSrc = frontSrc.slice(sectionsAt);
+
+  test('the front page presents the product: problem, features, how-it-works, who-it-serves', () => {
+    for (const id of ['front-problem', 'front-features', 'front-how', 'front-who']) {
+      assert.ok(frontSrc.includes(`id="${id}"`), `the ${id} section exists on the front page`);
+    }
+    assert.ok(frontSrc.includes('class="front-nav"'), 'an in-page front nav links the sections');
+    assert.ok(frontSrc.includes('class="front-footer"'), 'the front page closes with a footer');
+  });
+
+  test('the features section names the real feature set', () => {
+    for (const name of ['Resident lookup', 'Seat-by-seat tables', 'Dietary hard stops', 'One-tap send',
+      'Live kitchen display', 'Live status, sent to served', 'Meal plans that enforce themselves',
+      'Pre-orders and menu cycles', 'manager backend']) {
+      assert.ok(sectionsSrc.includes(name), `the features section names "${name}"`);
+    }
+  });
+
+  test('the how-it-works section walks the real five-step flow', () => {
+    for (const step of ['Sign in', 'Build the table', 'Take the order', 'Send with one tap', 'The kitchen works the ticket']) {
+      assert.ok(sectionsSrc.includes(step), `how-it-works includes "${step}"`);
+    }
+    assert.equal((sectionsSrc.match(/class="front-step-n"/g) || []).length, 5, 'exactly five numbered steps');
+  });
+
+  test('the who-it-serves section covers servers, kitchen, and managers', () => {
+    for (const role of ['<h3>Servers</h3>', '<h3>Kitchen</h3>', '<h3>Managers</h3>']) {
+      assert.ok(sectionsSrc.includes(role), `who-it-serves includes ${role}`);
+    }
+  });
+
+  test('the sign-in card is unchanged Wave 16 behavior on the front page', () => {
+    for (const id of ['login-name', 'login-pass', 'login-btn', 'forgot-btn', 'reset-box', 'totp-box', 'setup-box']) {
+      assert.ok(frontSrc.includes(`id="${id}"`), `the sign-in surface still carries #${id}`);
+    }
+    assert.ok(frontSrc.includes('Login name or email'), 'the identifier still accepts a login name or an email');
+  });
+
+  test('nothing on the front page frames the product as a demo', () => {
+    assert.ok(!/demo/i.test(frontSrc), 'the signed-out view contains no demo wording at all');
+  });
+
+  test('the front sections carry no account-management surface', () => {
+    assert.ok(!sectionsSrc.includes('<input'), 'no form fields below the sign-in card');
+    assert.ok(!sectionsSrc.includes('<form'), 'no forms below the sign-in card');
+    assert.ok(!sectionsSrc.includes('account-pw') && !sectionsSrc.includes('account-email')
+      && !sectionsSrc.includes('account-totp'), 'no My Account controls leak onto the front page');
+  });
+
+  test('the front page reuses the app artwork, lazily, and hotlinks nothing', () => {
+    for (const img of ['period-breakfast.webp', 'period-lunch.webp', 'period-dinner.webp']) {
+      assert.ok(frontSrc.includes(`/img/${img}`), `the front page reuses ${img}`);
+    }
+    assert.equal((frontSrc.match(/loading="lazy"/g) || []).length, 3, 'the three period images load lazily');
+    assert.ok(!frontSrc.includes('src="http'), 'no external or hotlinked image is on the front page');
+  });
+
+  test('inside the app, the demo-data honesty labeling is untouched', () => {
+    assert.ok(indexSrc.includes('id="demo-banner"'), 'the demo-data banner element remains in the app shell');
+    assert.ok(indexSrc.includes('Demo data — fictional residents, staff, and menus for demonstration only.'),
+      'the banner still labels seeded data as fictional, inside the app');
   });
 });
 
@@ -2297,5 +2388,338 @@ describe('Wave 16 sign-in correction', () => {
     assert.equal((await call16(a, 'GET', '/setup/state')).status, 200);
     assert.equal((await call16(a, 'POST', '/password-reset/request', { body: { login_name: 'ava' } })).status, 200);
     assert.equal((await call16(a, 'POST', '/password-reset/confirm', { body: { login_name: 'ava', code: '000000', new_password: 'long-enough-1' } })).status, 400);
+  });
+});
+
+// ---------- Phase 1: the 18-fix wave (RD-128 – RD-146) ----------
+// Appended January 2027. Runs against the shared seeded app plus the
+// public sources, in the same style as the wave suites above.
+describe('Phase 1 — shared allergens (RD-128)', () => {
+  const allergens = require('../lib/allergens');
+
+  test('exact normalized matching only — related words are never guessed', () => {
+    assert.equal(allergens.canonicalId(' Peanuts '), 'peanuts');
+    assert.equal(allergens.canonicalId('MILK'), 'milk');
+    assert.equal(allergens.canonicalId('tree nut'), 'tree nuts');
+    // The three seed tags that must go to manual review, never auto-mapped:
+    assert.equal(allergens.canonicalId('dairy'), null, 'dairy is not milk');
+    assert.equal(allergens.canonicalId('egg'), null, 'egg is not eggs under the exact-match rule');
+    assert.equal(allergens.canonicalId('gluten'), null, 'gluten is not wheat');
+    assert.equal(allergens.classifyTag('custom:mustard').kind, 'custom');
+    assert.equal(allergens.classifyTag('dairy').kind, 'legacy');
+    assert.equal(allergens.matchToken('Dairy'), 'dairy', 'a legacy tag still matches its own text');
+    assert.equal(allergens.matchToken('custom:Mustard'), 'custom:mustard');
+  });
+
+  test('submitted lists accept canonical + custom and refuse the rest', () => {
+    const ok = allergens.normalizeSubmittedList(['milk', 'custom:Mustard', { allergen: 'soy' }, { custom: 'Cashews' }]);
+    assert.deepEqual(ok.tokens, ['milk', 'custom:mustard', 'soy', 'custom:cashews']);
+    assert.equal(ok.errors.length, 0);
+    const bad = allergens.normalizeSubmittedList(['dairy']);
+    assert.equal(bad.tokens.length, 0);
+    assert.equal(bad.errors.length, 1);
+  });
+
+  test('GET /allergens serves the one list; review is manager-only and names the seed legacy tags', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const list = await call('GET', '/allergens', { cookie: ava });
+    assert.equal(list.status, 200);
+    assert.equal(list.body.allergens.length, 9);
+    assert.deepEqual(list.body.allergens.map((a) => a.id), ['milk', 'eggs', 'fish', 'shellfish', 'tree nuts', 'peanuts', 'wheat', 'soy', 'sesame']);
+    assert.equal((await call('GET', '/allergens/review', { cookie: ava })).status, 403);
+    const review = await call('GET', '/allergens/review', { cookie: mgr });
+    assert.equal(review.status, 200);
+    const tags = review.body.needs_review.map((r) => r.tag);
+    for (const expected of ['dairy', 'gluten', 'egg']) {
+      assert.ok(tags.includes(expected), `review list includes '${expected}'`);
+    }
+    const dairy = review.body.needs_review.find((r) => r.tag === 'dairy');
+    assert.ok(dairy.residents.length + dairy.menu_items.length > 0, 'review rows say where the tag lives');
+    assert.ok(!tags.includes('peanuts'), 'canonical tags are not flagged');
+  });
+
+  test('dietary PUT: checklist tokens + severity + Phase 2-ready fields round-trip; unknown tags refused', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const created = await call('POST', '/residents', { cookie: mgr, body: { first_name: 'P1', last_name: 'Dietary', apartment_number: 'P1-D' } });
+    assert.equal(created.status, 201);
+    const id = created.body.id;
+    const bad = await call('PUT', `/residents/${id}/dietary`, { cookie: mgr, body: { allergies: ['dairy'] } });
+    assert.equal(bad.status, 400, 'an unmapped tag without an explicit keep decision is refused');
+    const kept = await call('PUT', `/residents/${id}/dietary`, { cookie: mgr, body: { allergies: [], keep_legacy: ['dairy'] } });
+    assert.equal(kept.status, 200);
+    assert.deepEqual(kept.body.allergies, ['dairy'], 'an explicitly kept legacy tag is stored verbatim');
+    const saved = await call('PUT', `/residents/${id}/dietary`, {
+      cookie: mgr,
+      body: {
+        allergies: ['peanuts', 'custom:mustard'],
+        allergy_details: [{ allergen: 'peanuts', severity: 'severe' }, { allergen: 'custom:mustard', severity: 'mild' }],
+        diet_type: 'diabetic', texture: 'pureed', liquid_thickness: 'mildly thick',
+        fluid_limit: '1500 ml per day', dislikes: 'cilantro', other_restrictions: 'no straws',
+        alcohol_allowed: false,
+      },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal(saved.body.liquid_thickness, 'mildly thick');
+    assert.equal(saved.body.fluid_limit, '1500 ml per day');
+    assert.equal(saved.body.dislikes, 'cilantro');
+    assert.deepEqual(saved.body.allergy_details, [
+      { allergen: 'peanuts', severity: 'severe' },
+      { allergen: 'custom:mustard', severity: 'mild' },
+    ]);
+    assert.ok(saved.body.updated_by, 'updated_by recorded server-side');
+    assert.ok(saved.body.updated_at, 'updated_at recorded server-side');
+    const bundle = await call('GET', `/residents/${id}`, { cookie: mgr });
+    assert.equal(bundle.body.dietary.updated_by_name, 'Demo Manager', 'the updater name is resolved for the form');
+    assert.equal((await call('PUT', `/residents/${id}/dietary`, { cookie: ava, body: { allergies: [] } })).status, 403, 'servers cannot edit dietary records');
+  });
+
+  test('menu POST/PATCH normalize tags through the same checklist', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const bad = await call('POST', '/menu', { cookie: mgr, body: { name: 'P1 Bad Tags', meal_period: 'lunch', category: 'side', allergen_tags: ['egg'] } });
+    assert.equal(bad.status, 400);
+    const ok = await call('POST', '/menu', { cookie: mgr, body: { name: 'P1 Egg Dish', meal_period: 'lunch', category: 'side', allergen_tags: ['Eggs', 'custom:mustard'] } });
+    assert.equal(ok.status, 201);
+    assert.deepEqual(ok.body.allergen_tags, ['eggs', 'custom:mustard']);
+  });
+});
+
+describe('Phase 1 — tables, getting started, settings (RD-130/131/140)', () => {
+  test('table manager: create with shape/position, PATCH, role gates', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const created = await call('POST', '/tables', { cookie: mgr, body: { label: 'P1 Table', seats_max: 4, venue: 'bistro', shape: 'round', pos_x: 3, pos_y: 5 } });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.shape, 'round');
+    assert.equal(created.body.pos_x, 3);
+    const id = created.body.id;
+    assert.equal((await call('POST', '/tables', { cookie: ava, body: { label: 'Nope' } })).status, 403);
+    assert.equal((await call('PATCH', `/tables/${id}`, { cookie: ava, body: { label: 'Nope' } })).status, 403);
+    const patched = await call('PATCH', `/tables/${id}`, { cookie: mgr, body: { label: 'P1 Table Renamed', seats_max: 6 } });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.body.label, 'P1 Table Renamed');
+    assert.equal(patched.body.seats_max, 6);
+    assert.equal((await call('PATCH', `/tables/${id}`, { cookie: mgr, body: { seats_max: 0 } })).status, 400);
+    const auditRows = await call('GET', '/audit', { cookie: mgr });
+    assert.ok(auditRows.body.some((a) => a.action === 'table_create' && a.entity_id === id), 'table_create audited');
+    assert.ok(auditRows.body.some((a) => a.action === 'table_update' && a.entity_id === id), 'table_update audited');
+  });
+
+  test('deleting a table with an open party is refused; a finished table deletes', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const created = await call('POST', '/tables', { cookie: mgr, body: { label: 'P1 Delete Guard', seats_max: 2 } });
+    const id = created.body.id;
+    const party = await call('POST', '/parties', { cookie: ava, body: { table_id: id, meal_period: 'lunch', seats: [{ seat_number: 1, resident_id: 'res-ruth' }] } });
+    assert.equal(party.status, 201);
+    const refused = await call('DELETE', `/tables/${id}`, { cookie: mgr });
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error, /still open/);
+    // Send the party's order and finish it: the table is then free.
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.body.id, items: [{ seat_id: party.body.seats[0].id, menu_item_id: 'mi-garden-salad' }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'preparing' } });
+    await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } });
+    await call('POST', `/orders/${order.body.id}/status`, { cookie: ava, body: { to: 'served' } });
+    const gone = await call('DELETE', `/tables/${id}`, { cookie: mgr });
+    assert.equal(gone.status, 200);
+    assert.equal((await call('DELETE', `/tables/${id}`, { cookie: mgr })).status, 404);
+  });
+
+  test('getting-started includes the Set up tables step', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const gs = await call('GET', '/manager/getting-started', { cookie: mgr });
+    assert.equal(gs.status, 200);
+    const step = gs.body.steps.find((s) => s.id === 'tables');
+    assert.ok(step, 'a tables step exists');
+    assert.equal(step.label, 'Set up tables');
+    assert.equal(step.done, true, 'real tables exist by now in this suite');
+  });
+
+  test('facility time zone + meal hours validate, save, and drive the missed-meal cutoff', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ftime = require('../lib/facility-time');
+    assert.equal(ftime.isValidTimeZone('America/New_York'), true);
+    assert.equal(ftime.isValidTimeZone('Nowhere/Special'), false);
+    assert.equal((await call('PATCH', '/settings', { cookie: mgr, body: { timezone: 'Nowhere/Special' } })).status, 400);
+    assert.equal((await call('PATCH', '/settings', { cookie: mgr, body: { meal_hours: { dinner: { start: '19:00', cutoff: '18:00' } } } })).status, 400, 'cutoff before start is refused');
+    // Dinner cutoff 30 minutes ago (UTC): the check is due.
+    const now = new Date();
+    const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
+    const cutoffMins = Math.max(1, mins - 30);
+    const cutoff = `${String(Math.floor(cutoffMins / 60)).padStart(2, '0')}:${String(cutoffMins % 60).padStart(2, '0')}`;
+    const saved = await call('PATCH', '/settings', { cookie: mgr, body: { timezone: 'UTC', meal_hours: { dinner: { start: '00:00', cutoff }, breakfast: { start: '00:00', cutoff: '23:59' } } } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal(saved.body.timezone, 'UTC');
+    assert.equal(saved.body.meal_hours.dinner.cutoff, cutoff);
+    const due = await call('GET', '/reports/summary?meal_period=dinner', { cookie: mgr });
+    assert.equal(due.body.missed_meal_check.cutoff_passed, true);
+    assert.ok(Array.isArray(due.body.missed_meals));
+    const notDue = await call('GET', '/reports/summary?meal_period=breakfast', { cookie: mgr });
+    assert.equal(notDue.body.missed_meal_check.cutoff_passed, false, 'before the cutoff nobody is flagged');
+    assert.deepEqual(notDue.body.missed_meals, []);
+  });
+
+  test('/me reports the owner-protection facts (RD-134)', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const me = await call('GET', '/me', { cookie: mgr });
+    assert.equal(me.status, 200);
+    assert.equal(typeof me.body.is_owner, 'boolean');
+    assert.equal(typeof me.body.totp_enabled, 'boolean');
+    assert.ok('email' in me.body);
+  });
+});
+
+describe('Phase 1 — acceptance script (Quee, RD-146)', () => {
+  test('table → peanut resident → safe dish flows to served; peanut dish blocked server-side; per-role matrix', async () => {
+    const mgr = await login('manager', 'demo-manager');
+    const ava = await login('ava', 'demo-server');
+    const kitchen = await login('kitchen', 'demo-kitchen');
+    // 1) Add a table (Settings table manager path).
+    const table = await call('POST', '/tables', { cookie: mgr, body: { label: 'Acceptance Table', seats_max: 4, venue: 'dining_room', shape: 'rectangle' } });
+    assert.equal(table.status, 201);
+    // 2) Resident with a peanut allergy via the new form's payload.
+    const resident = await call('POST', '/residents', { cookie: mgr, body: { first_name: 'Acceptance', last_name: 'Guest', apartment_number: 'ACC-1' } });
+    assert.equal(resident.status, 201);
+    const diet = await call('PUT', `/residents/${resident.body.id}/dietary`, {
+      cookie: mgr,
+      body: { allergies: ['peanuts'], allergy_details: [{ allergen: 'peanuts', severity: 'severe' }], diet_type: 'regular', texture: 'regular', alcohol_allowed: true },
+    });
+    assert.equal(diet.status, 200);
+    // 3) One safe dish + one peanut dish, prices entered in dollars.
+    const safe = await call('POST', '/menu', { cookie: mgr, body: { name: 'Acceptance Safe Soup', meal_period: 'lunch', category: 'starter', allergen_tags: [], price_cents: viewkit.dollarsToCents('8.50') } });
+    assert.equal(safe.status, 201);
+    assert.equal(safe.body.price_cents, 850, '$8.50 stored as 850 cents');
+    const peanut = await call('POST', '/menu', { cookie: mgr, body: { name: 'Acceptance Peanut Noodles', meal_period: 'lunch', category: 'entrée', allergen_tags: ['peanuts'], price_cents: viewkit.dollarsToCents('10.25') } });
+    assert.equal(peanut.status, 201);
+    assert.equal(peanut.body.price_cents, 1025);
+    // 4) Server seats the resident and tries the peanut dish first.
+    const party = await call('POST', '/parties', { cookie: ava, body: { table_id: table.body.id, meal_period: 'lunch', seats: [{ seat_number: 1, resident_id: resident.body.id }] } });
+    assert.equal(party.status, 201);
+    const blocked = await call('POST', '/orders', { cookie: ava, body: { party_id: party.body.id, items: [{ seat_id: party.body.seats[0].id, menu_item_id: peanut.body.id }] } });
+    assert.equal(blocked.status, 422, 'the peanut dish is blocked server-side');
+    assert.ok(blocked.body.blocked && blocked.body.blocked.length === 1);
+    // 5) The safe dish flows order → kitchen → served.
+    const order = await call('POST', '/orders', { cookie: ava, body: { party_id: party.body.id, items: [{ seat_id: party.body.seats[0].id, menu_item_id: safe.body.id }] } });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.status, 'sent');
+    const kview = await call('GET', '/orders?scope=kitchen', { cookie: kitchen });
+    assert.ok(kview.body.some((o) => o.id === order.body.id), 'kitchen sees the ticket');
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'preparing' } })).status, 200);
+    assert.equal((await call('POST', `/orders/${order.body.id}/status`, { cookie: kitchen, body: { to: 'ready' } })).status, 200);
+    const served = await call('POST', `/orders/${order.body.id}/status`, { cookie: ava, body: { to: 'served' } });
+    assert.equal(served.status, 200);
+    assert.equal(served.body.status, 'served');
+    // 6) Role matrix: kitchen cannot manage tables or dietary records.
+    assert.equal((await call('POST', '/tables', { cookie: kitchen, body: { label: 'Nope' } })).status, 403);
+    assert.equal((await call('PUT', `/residents/${resident.body.id}/dietary`, { cookie: kitchen, body: { allergies: [] } })).status, 403);
+    // 7) Demo visitor: reads the surfaces, changes nothing.
+    const demoAcct = await call('POST', '/staff/demo-account', { cookie: mgr, body: {} });
+    assert.ok([200, 201].includes(demoAcct.status), 'demo account created (201) or reset (200)');
+    const demo = await login('demo', demoAcct.body.password);
+    assert.equal((await call('GET', '/tables', { cookie: demo })).status, 200);
+    assert.equal((await call('GET', '/menu', { cookie: demo })).status, 200);
+    assert.equal((await call('GET', '/allergens', { cookie: demo })).status, 200);
+    assert.equal((await call('POST', '/orders', { cookie: demo, body: {} })).status, 403, 'demo stays read-only');
+    assert.equal((await call('DELETE', `/tables/${table.body.id}`, { cookie: demo })).status, 403);
+    assert.equal((await call('GET', '/allergens/review', { cookie: demo })).status, 403, 'the review list is manager-only');
+  });
+
+  test('dollarsToCents: one conversion for every money form (RD-141)', () => {
+    assert.equal(viewkit.dollarsToCents('8.50'), 850);
+    assert.equal(viewkit.dollarsToCents(8.5), 850);
+    assert.equal(viewkit.dollarsToCents('$10.25'), 1025);
+    assert.equal(viewkit.dollarsToCents('19.99'), 1999);
+    assert.equal(viewkit.dollarsToCents(''), 0);
+    assert.equal(viewkit.dollarsToCents('abc'), 0);
+    assert.equal(viewkit.dollarsToCents(-4), 0);
+    assert.equal(viewkit.centsToDollars(850), '8.50');
+  });
+});
+
+describe('Phase 1 — client sources (RD-129/132/135/137/138/139/142/143/144/145)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const pub = (...p) => fs.readFileSync(path.join(__dirname, '..', 'public', ...p), 'utf8');
+  const appSrc = pub('app.js');
+  const boardSrc = pub('board.js');
+  const indexSrc = pub('index.html');
+  const cssSrc = pub('styles.css');
+
+  test('zero browser dialog calls remain in public JS (RD-129)', () => {
+    for (const [name, src] of [['app.js', appSrc], ['board.js', boardSrc]]) {
+      assert.ok(!/(^|[^A-Za-z])(prompt|alert|confirm)\s*\(/.test(src), `${name} still calls a browser dialog`);
+    }
+    assert.ok(appSrc.includes('function openDialog'), 'the in-app dialog system exists');
+    assert.ok(appSrc.includes('function toast'), 'toasts exist');
+    assert.ok(appSrc.includes('dlgConfirm') && appSrc.includes('dlgPrompt'), 'confirm/prompt dialogs exist');
+    assert.ok(indexSrc.includes('id="dlg-root"') && indexSrc.includes('id="toast-root"'), 'dialog + toast roots are in the shell');
+  });
+
+  test('boot shows a loading screen, not the sign-in page (RD-144)', () => {
+    assert.ok(indexSrc.includes('id="boot-loading"'), 'the boot splash exists');
+    assert.ok(indexSrc.includes('<main id="view-login" class="view login-view" hidden>'), 'the sign-in view starts hidden');
+  });
+
+  test('separate views + switcher; demo badge fixed at the CSS root (RD-132/135)', () => {
+    assert.ok(indexSrc.includes('id="view-switcher"'), 'the view switcher exists');
+    for (const v of ['server', 'kitchen', 'manager']) {
+      assert.ok(indexSrc.includes(`data-view="${v}"`), `switcher has the ${v} view`);
+    }
+    assert.ok(appSrc.includes('function showView'), 'showView drives one-view-at-a-time');
+    assert.ok(cssSrc.includes('[hidden]{display:none!important}'), 'the hidden attribute always wins over component display rules');
+  });
+
+  test('My Account: back button present; the Invalid Date field is gone (RD-139)', () => {
+    assert.ok(indexSrc.includes('id="account-back"'), 'the back button exists');
+    assert.ok(!appSrc.includes('last_seen_at'), 'the nonexistent session field is no longer rendered');
+    assert.ok(appSrc.includes('function fmtDateTime'), 'dates render through the guarding formatter');
+  });
+
+  test('password toggles sit inside the field (RD-145)', () => {
+    const wraps = (indexSrc.match(/class="pw-wrap"/g) || []).length;
+    assert.ok(wraps >= 8, `at least 8 in-field password toggles, found ${wraps}`);
+    assert.ok(cssSrc.includes('.pw-wrap .pw-toggle'), 'the toggle is positioned within the input wrapper');
+    assert.ok(cssSrc.includes('position:absolute'), 'the toggle is absolutely positioned inside');
+  });
+
+  test('phone layout guards are in the stylesheet (RD-137)', () => {
+    assert.ok(cssSrc.includes('overflow-x:hidden'), 'horizontal scrolling is fenced off');
+    assert.ok(/@media \(max-width:640px\)\{[^}]*\.topbar\{flex-wrap:wrap/.test(cssSrc.replace(/\s+/g, ' ')) || cssSrc.includes('.topbar{flex-wrap:wrap'), 'the header wraps on phones');
+    assert.ok(cssSrc.includes('.who{display:none}'), 'the who-line yields space on phones');
+  });
+
+  test('Spanish parity: every en key has an es twin, and every data-i18n key exists in both (RD-138)', () => {
+    const start = appSrc.indexOf('const I18N = ');
+    const end = appSrc.indexOf('\n};', start);
+    assert.ok(start !== -1 && end > start, 'the I18N literal is locatable');
+    const I18N = vm.runInNewContext(`(${appSrc.slice(start + 'const I18N = '.length, end + 2)})`);
+    const enKeys = Object.keys(I18N.en).sort();
+    const esKeys = Object.keys(I18N.es).sort();
+    assert.deepEqual(esKeys, enKeys, 'es must carry exactly the en key set');
+    for (const k of enKeys) {
+      assert.ok(typeof I18N.es[k] === 'string' && I18N.es[k].length > 0, `es.${k} is a real translation`);
+    }
+    const used = [...indexSrc.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(used.length >= 30, 'the static chrome is dictionary-driven');
+    for (const key of new Set(used)) {
+      assert.ok(I18N.en[key], `data-i18n="${key}" has an en string`);
+      assert.ok(I18N.es[key], `data-i18n="${key}" has an es string`);
+    }
+    assert.ok(appSrc.includes('ERR_ES'), 'server errors surfaced raw are mapped for Spanish');
+  });
+
+  test('Phase 1 surfaces exist: dietary form, photo dialog, table manager, owner guard, SMTP steps', () => {
+    assert.ok(appSrc.includes('async function openDietaryForm'), 'the dietary form exists (RD-133)');
+    assert.ok(appSrc.includes('liquid_thickness'), 'the form carries the liquid-thickness field');
+    assert.ok(appSrc.includes('async function openPhotoDialog'), 'the photo dialog exists (RD-143)');
+    assert.ok(appSrc.includes('async function loadTablesManager'), 'the Settings table manager exists (RD-130)');
+    assert.ok(appSrc.includes('function renderOwnerGuard'), 'the owner-protection prompt exists (RD-134)');
+    assert.ok(appSrc.includes('smtp_step1') && appSrc.includes('SMTP_USER'), 'the SMTP setup steps are written out (RD-134)');
+    assert.ok(appSrc.includes('data-legacy-tag'), 'legacy allergen tags resolve by hand in the form (RD-128)');
+    assert.ok(!appSrc.includes('photo-row-'), 'the inline photo row is gone — the dialog replaced it (RD-143)');
   });
 });
